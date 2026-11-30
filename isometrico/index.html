@@ -649,6 +649,7 @@ const TIPOS = {
   strainer_t:    { grupo: 'esp', cat: 'ESPECIAL', mat: 'esp', modo: 'linea', orden: 47, nombre: 'FILTRO TIPO CANASTA', corto: 'Filtro canasta' },
   exp_joint:     { grupo: 'esp', cat: 'ESPECIAL', mat: 'esp', modo: 'linea', orden: 48, nombre: 'JUNTA DE EXPANSIÓN', corto: 'Junta expansión' },
   sight:         { grupo: 'esp', cat: 'ESPECIAL', mat: 'esp', modo: 'linea', orden: 49, nombre: 'VISOR DE FLUJO', corto: 'Visor de flujo' },
+  rupture:       { grupo: 'esp', cat: 'ESPECIAL', mat: 'esp', modo: 'linea', orden: 49.5, nombre: 'DISCO DE ROTURA', corto: 'Disco de rotura' },
   trap:          { grupo: 'esp', cat: 'ESPECIAL', mat: 'esp', modo: 'linea', orden: 50, nombre: 'TRAMPA DE VAPOR', corto: 'Trampa vapor' },
   vent:          { grupo: 'esp', cat: 'ESPECIAL', mat: 'esp', modo: 'linea', orden: 51, nombre: 'VENTEO CON VÁLVULA', corto: 'Venteo' },
   drain:         { grupo: 'esp', cat: 'ESPECIAL', mat: 'esp', modo: 'linea', orden: 52, nombre: 'DRENAJE CON VÁLVULA', corto: 'Drenaje' },
@@ -656,6 +657,7 @@ const TIPOS = {
   pi:            { grupo: 'inst', cat: 'INSTRUMENTO', mat: 'inst', modo: 'linea', orden: 53, nombre: 'MANÓMETRO', corto: 'Manómetro PI' },
   ti:            { grupo: 'inst', cat: 'INSTRUMENTO', mat: 'inst', modo: 'linea', orden: 54, nombre: 'TERMÓMETRO CON TERMOPOZO', corto: 'Termómetro TI' },
   fi:            { grupo: 'inst', cat: 'INSTRUMENTO', mat: 'inst', modo: 'linea', orden: 55, nombre: 'MEDIDOR DE CAUDAL', corto: 'Caudalímetro FI' },
+  ls:            { grupo: 'inst', cat: 'INSTRUMENTO', mat: 'inst', modo: 'linea', orden: 55.5, nombre: 'INTERRUPTOR DE NIVEL', corto: 'Interruptor nivel LS' },
   /* soportes */
   sup_shoe:      { grupo: 'sop', cat: 'SOPORTE', mat: 'sop', modo: 'linea', orden: 56, nombre: 'SOPORTE APOYO TIPO ZAPATA', corto: 'Apoyo / zapata' },
   sup_guide:     { grupo: 'sop', cat: 'SOPORTE', mat: 'sop', modo: 'linea', orden: 57, nombre: 'SOPORTE GUÍA', corto: 'Guía' },
@@ -744,8 +746,13 @@ const FABRICANTES = {
     ['h_hck4lr', 'v_check', 'HANSEN HCK4 "LR" VÁLVULA CHEQUE DE DRENAJE POR GRAVEDAD 2", 3", 4" (BOL. C403)', 'HCK4 LR drenaje'],
     ['h_hck1', 'v_check', 'HANSEN HCK1 / HCK1W VÁLVULA CHEQUE TIPO PISTÓN 3/4"–6" (BOL. C449)', 'HCK1 pistón'],
     ['h_hsck', 'v_check', 'HANSEN HSCK VÁLVULA COMBINADA DE CIERRE Y CHEQUE (STOP/CHECK) 1-1/4"–6" (BOL. C519)', 'HSCK cierre/cheque'],
-    ['h_h5600', 'v_psv', 'HANSEN H5600 VÁLVULA DE ALIVIO DE PRESIÓN POP-EYE + ACT, ROSCADA FPT (BOL. K109)', 'H5600 alivio'],
-    ['h_ezsrv', 'v_psv', 'HANSEN EZ-SRV VÁLVULA DE ALIVIO DE PRESIÓN TIPO CARTUCHO (BOL. K129)', 'EZ-SRV alivio']
+    ['h_h5600', 'v_psv', 'HANSEN H5600 VÁLVULA DE ALIVIO DE PRESIÓN POP-EYE + ACT, ROSCADA FPT (BOL. K109)', 'H5600 POP-EYE alivio'],
+    ['h_ezsrv', 'v_psv', 'HANSEN EZ-SRV VÁLVULA DE ALIVIO DE PRESIÓN TIPO CARTUCHO (BOL. K129)', 'EZ-SRV alivio'],
+    ['h_h8021', 'v_3way', 'HANSEN H8021/H8022/H8024/H8025 VÁLVULA DE TRES VÍAS PARA ALIVIO DOBLE, ROSCADA FPT 1/2"–1-1/4"', 'H802x 3 vías alivio'],
+    ['h_rda', 'rupture', 'HANSEN RDA DISCO DE ROTURA PARA VÁLVULA DE ALIVIO, ROSCADO 1/2"–1-1/4" (RDA1/RDA2/RDA4/RDA5)', 'RDA disco rotura'],
+    ['h_st', 'strainer_y', 'HANSEN ST FILTRO PARA REFRIGERANTE 1/2"–6" (ST050 A STW600, BOL. T479)', 'ST filtro'],
+    ['h_seelevel', 'sight', 'HANSEN SEE-LEVEL INDICADOR DE NIVEL DE LÍQUIDO REFRIGERANTE', 'SEE-LEVEL visor'],
+    ['h_hll', 'ls', 'HANSEN HLL INTERRUPTOR DE NIVEL POR FLOTADOR PARA REFRIGERANTE (SPDT)', 'HLL flotador']
   ] }
 };
 for (const [marca, { items }] of Object.entries(FABRICANTES))
@@ -776,8 +783,8 @@ const UNIDADES = ['ML', 'm', 'UND', 'GLB', 'KG', 'JGO'];
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v50';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-11-30T16:00';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v51';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-11-30T20:00';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -1016,12 +1023,14 @@ const SIM = {
   strainer_t: '<rect x="-8" y="-8" width="16" height="16" class="sb"/><path d="M-5 -5L5 5M-5 5L5 -5" class="s" style="stroke-width:1"/>',
   exp_joint: '<path d="M-10 -7V7M10 -7V7" class="s" style="stroke-width:2"/><path d="M-10 -5L-6 5L-2 -5L2 5L6 -5L10 5" class="s" style="stroke-width:1.2"/>',
   sight: '<circle r="6.5" class="sb"/><circle r="3" class="s"/>',
+  rupture: '<rect x="-6" y="-7" width="12" height="14" class="sb"/><path d="M-2 -7Q5 0 -2 7" class="s" style="stroke-width:1.4"/>',
   trap: '<circle r="7" class="sb"/><text y="3" font-size="9" font-weight="800" text-anchor="middle">T</text>',
   vent: '<path d="M0 0V-10" class="s"/><polygon points="-4,-10 4,-10 -4,-18 4,-18" class="sb"/><path d="M0 -18V-21" class="s"/>',
   drain: '<path d="M0 0V10" class="s"/><polygon points="-4,10 4,10 -4,18 4,18" class="sb"/><path d="M0 18V21" class="s"/>',
   pi: '<path d="M0 0V-9" class="s"/><circle cy="-15" r="6.5" class="sb"/><text y="-12.6" font-size="6.5" font-weight="800" text-anchor="middle">PI</text>',
   ti: '<path d="M0 0V-9" class="s"/><circle cy="-15" r="6.5" class="sb"/><text y="-12.6" font-size="6.5" font-weight="800" text-anchor="middle">TI</text>',
   fi: '<rect x="-9" y="-6" width="18" height="12" class="sb"/><text y="2.6" font-size="7.5" font-weight="800" text-anchor="middle">FI</text>',
+  ls: '<path d="M0 0V-9" class="s"/><circle cy="-15" r="6.5" class="sb"/><text y="-12.6" font-size="6.5" font-weight="800" text-anchor="middle">LS</text>',
   sup_shoe: '<polygon points="-6,3 6,3 4,10 -4,10" class="sb"/><path d="M-10 10H10M-8 10L-11 13M-3 10L-6 13M2 10L-1 13M7 10L4 13" class="s" style="stroke-width:1"/>',
   sup_guide: '<path d="M-7 -6H7M-7 6H7" class="s" style="stroke-width:2.2"/><path d="M-10 11H10" class="s"/>',
   sup_anchor: '<path d="M-6 -6L6 6M-6 6L6 -6" class="s" style="stroke-width:2.2"/><path d="M-10 11H10" class="s"/>',
