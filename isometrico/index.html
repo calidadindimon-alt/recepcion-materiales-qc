@@ -273,6 +273,8 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
   .capa-guia{display:none!important}
   input[type=date]::-webkit-calendar-picker-indicator{display:none}
 }
+#iso-svg.oc-cotas #capa-cotas, #iso-svg.oc-cotas .ann-cota{display:none}
+#iso-svg.oc-notas .ann-nota{display:none}
 </style>
 </head>
 <body>
@@ -337,6 +339,8 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
           <label class="fila-opc"><span>Confirmar longitud al trazar</span><input type="checkbox" id="chk-manual-len" checked></label>
           <div class="fila-opc"><span>Cotas del plano</span><select id="sel-cotas" class="sel" style="color:var(--cian)">
             <option value="ambas">Centro-centro + corte</option><option value="cc">Centro a centro</option><option value="corte">Longitud de corte</option></select></div>
+          <label class="fila-opc"><span>Ocultar todas las cotas</span><input type="checkbox" id="chk-ocultar-cotas"></label>
+          <label class="fila-opc"><span>Ocultar notas del dibujo</span><input type="checkbox" id="chk-ocultar-notas"></label>
           <label class="fila-opc"><span>Descontar accesorios en el BOM</span><input type="checkbox" id="chk-descontar" checked></label>
           <div class="fila-opc"><span>Ángulo de trazado</span><select id="sel-trazo" class="sel" style="color:var(--ambar2)">
             <option value="iso">ISO 30°/90°/150°</option><option value="15">Libre · cada 15°</option><option value="5">Libre · cada 5°</option><option value="1">Libre · cada 1°</option></select></div>
@@ -750,8 +754,8 @@ const UNIDADES = ['ML', 'm', 'UND', 'GLB', 'KG', 'JGO'];
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v48';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-11-27T17:00';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v49';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-11-30T12:00';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -1391,7 +1395,7 @@ function renderLienzo() {
       }
       continue;
     }
-    if (c.type === 'cota') { simbolos += dibujoCota(c, sel); continue; }
+    if (c.type === 'cota') { simbolos += `<g class="ann-cota">${dibujoCota(c, sel)}</g>`; continue; }
     const P = aPantalla(c.coords[0]), T = TIPOS[c.type], dib = T.base || c.type;
     if (T.modo === 'nodo') {
       simbolos += simboloNodo(c, P, sel);
@@ -1403,7 +1407,7 @@ function renderLienzo() {
       }
       continue;
     }
-    if (T.modo === 'continua') { simbolos += dibujoContinua(c, P, sel); continue; }
+    if (T.modo === 'continua') { simbolos += `<g class="ann-nota">${dibujoContinua(c, P, sel)}</g>`; continue; }
     if (T.modo === 'equipo') {
       const u = unitAng(c.rotation), d = T.off || 30, C = { x: P.x + u.x * d, y: P.y + u.y * d };
       simbolos += `<g class="cmp${sel}" data-id="${c.id}"><line x1="${P.x}" y1="${P.y}" x2="${C.x.toFixed(1)}" y2="${C.y.toFixed(1)}" stroke="#000" stroke-width="3"/>
@@ -4265,7 +4269,8 @@ function cycleSymbolRotation() {
 }
 
 const punteros = new Map();
-let pinch = null, arrastreHoja = null, gestoMultiple = false, simboloPendiente = null;
+let pinch = null, arrastreHoja = null, gestoMultiple = false, simboloPendiente = null, conjuntoArr = null;
+const CAPAS_CONJUNTO = ['capa-tuberia', 'capa-simbolos', 'capa-cotas'];
 const distP = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const medioP = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
@@ -4283,6 +4288,7 @@ svg.addEventListener('pointerdown', e => {
   e.preventDefault();
   const pt = puntoSVG(e), R = radioCaptura(e);
   if (herramienta === 'pan' || e.button === 1) { arrastreHoja = { x: e.clientX, y: e.clientY }; svg.style.cursor = 'grabbing'; return; }
+  if (herramienta === 'conjunto') { conjuntoArr = { p0: pt, d: { x: 0, y: 0 } }; return; }
   if (herramienta === 'select') {
     /* piezas bajo el dedo: si ya hay una seleccionada aquí, un nuevo toque pasa a la siguiente (codo → tramo corto…) */
     const ids = [...new Set(document.elementsFromPoint(e.clientX, e.clientY).map(el => el.closest && el.closest('#iso-svg [data-id]')).filter(Boolean).map(g => g.dataset.id))];
@@ -4323,6 +4329,7 @@ svg.addEventListener('pointermove', e => {
     vp.scrollLeft -= e.clientX - arrastreHoja.x; vp.scrollTop -= e.clientY - arrastreHoja.y;
     arrastreHoja = { x: e.clientX, y: e.clientY }; return;
   }
+  if (conjuntoArr) { const q = puntoSVG(e); conjuntoArr.d = { x: q.x - conjuntoArr.p0.x, y: q.y - conjuntoArr.p0.y }; for (const id of CAPAS_CONJUNTO) $(id).setAttribute('transform', `translate(${conjuntoArr.d.x},${conjuntoArr.d.y})`); return; }
   const pt = puntoSVG(e), R = radioCaptura(e);
   if (herramienta === 'pipe') {
     if (trazo && trazo.down && Math.hypot(e.clientX - trazo.down.x, e.clientY - trazo.down.y) > 8) trazo.movido = true;
@@ -4333,6 +4340,13 @@ function finPuntero(e, cancelado) {
   punteros.delete(e.pointerId);
   if (gestoMultiple) { if (punteros.size < 2) pinch = null; if (!punteros.size) gestoMultiple = false; return; }
   if (arrastreHoja) { arrastreHoja = null; svg.style.cursor = ''; return; }
+  if (conjuntoArr) {   /* mover todo: el dibujo entero se desplaza en pasos de la malla; las conexiones no cambian */
+    const C = conjuntoArr; conjuntoArr = null; for (const id of CAPAS_CONJUNTO) $(id).removeAttribute('transform');
+    if (cancelado) return;
+    const a = aRed(C.p0.x, C.p0.y), b = aRed(C.p0.x + C.d.x, C.p0.y + C.d.y), dp = Math.round(b[0] - a[0]), dq = Math.round(b[1] - a[1]);
+    if (dp || dq) commit(() => estado.components.forEach(c => { if (c.coords) c.coords = c.coords.map(([p, q]) => [p + dp, q + dq]); }));
+    return;
+  }
   if (simboloPendiente) {
     const sp = simboloPendiente; simboloPendiente = null;
     if (!cancelado) colocarSimbolo(herramienta, sp.pt, sp.R);
@@ -4476,6 +4490,15 @@ $('spec-mat').addEventListener('change', () => {
   });
 });
 $('sel-cotas').addEventListener('change', () => { estado.cotas = $('sel-cotas').value; actualizarTodo(); });
+/* ocultar cotas y notas: solo cambia la vista; se recuerda en este equipo */
+const VISTA_CLAVE = 'indimon_vista_v49';
+const vistaGuardada = (() => { try { return JSON.parse(localStorage.getItem(VISTA_CLAVE)) || {}; } catch (_) { return {}; } })();
+function aplicarVista() {
+  const svgEl = $('iso-svg'); svgEl.classList.toggle('oc-cotas', $('chk-ocultar-cotas').checked); svgEl.classList.toggle('oc-notas', $('chk-ocultar-notas').checked);
+  try { localStorage.setItem(VISTA_CLAVE, JSON.stringify({ cotas: $('chk-ocultar-cotas').checked, notas: $('chk-ocultar-notas').checked })); } catch (_) {}
+}
+$('chk-ocultar-cotas').checked = !!vistaGuardada.cotas; $('chk-ocultar-notas').checked = !!vistaGuardada.notas; aplicarVista();
+$('chk-ocultar-cotas').addEventListener('change', aplicarVista); $('chk-ocultar-notas').addEventListener('change', aplicarVista);
 for (const [id, k] of [['in-apertura', 'apertura'], ['in-sepsw', 'sepSW']])
   $(id).addEventListener('change', () => {
     const v = parseFloat(String($(id).value).replace(',', '.'));
@@ -4774,7 +4797,7 @@ function construirInterfaz() {
   sprite.innerHTML = Object.entries(ICONOS).map(([k, v]) => `<symbol id="i-${k}" viewBox="0 0 24 24">${v}</symbol>`).join('');
   document.body.prepend(sprite);
   document.querySelectorAll('svg[data-ico]').forEach(s => { s.setAttribute('viewBox', '0 0 24 24'); s.innerHTML = `<use href="#i-${s.dataset.ico}"/>`; });
-  $('herr-control').innerHTML = botonHerr('pan', 'Mover', 'move', true) + botonHerr('select', 'Tocar', 'pointer', true) + botonHerr('pipe', 'Tubería', 'pipe', true) + botonHerr('cota', 'Cota', 'ruler', true);
+  $('herr-control').innerHTML = botonHerr('pan', 'Mover', 'move', true) + botonHerr('select', 'Tocar', 'pointer', true) + botonHerr('pipe', 'Tubería', 'pipe', true) + botonHerr('cota', 'Cota', 'ruler', true) + botonHerr('conjunto', 'Mover todo', 'move', true);
   $('buscar-sim').addEventListener('input', construirCatalogo);
   $('catalogo').addEventListener('toggle', e => { const g = e.target.dataset && e.target.dataset.grupo; if (!g || $('buscar-sim').value) return; e.target.open ? gruposAbiertos.add(g) : gruposAbiertos.delete(g); }, true);
   $('spec-nps').innerHTML = NPS_LISTA.map(n => `<option value="${esc(n)}">Ø ${esc(n)}</option>`).join('');
