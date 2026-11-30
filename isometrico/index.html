@@ -783,8 +783,8 @@ const UNIDADES = ['ML', 'm', 'UND', 'GLB', 'KG', 'JGO'];
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v51';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-11-30T20:00';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v52';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-11-30T22:00';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -3947,9 +3947,25 @@ async function salirCuenta() {
 }
 /* ---- líneas en la nube: se suben al guardar y se bajan al ingresar ---- */
 const tNube = new Map();   // un temporizador por línea: cambiar de línea no cancela la subida de la anterior
+/* el técnico que dibuja una obra que no tiene asignada: la línea queda solo en su equipo (se avisa una vez por obra) */
+const obrasSinPermisoAvisadas = new Set();
+function avisoObraNoAsignada(obra) {
+  const k = idObra(obra); if (obrasSinPermisoAvisadas.has(k)) return; obrasSinPermisoAvisadas.add(k);
+  aviso(k === 'SIN-OBRA' ? 'Escriba la obra en el rótulo (Proyecto): sin obra, la línea queda guardada solo en este equipo'
+    : `La obra ${obra} no está asignada a su usuario: la línea queda guardada solo en este equipo. Pida al administrador que se la asigne; al recargar la app se sube sola.`, 'error', 10000);
+}
+const datosLineaNube = L => ({ obraId: idObra(L.obra), obra: L.obra, linea: L.linea, datos: JSON.stringify(L.datos), ...(L.bom ? { bom: JSON.stringify(L.bom) } : {}), ...(L.numJ ? { numJ: JSON.stringify(L.numJ) } : {}),
+  actualizado: L.actualizado || new Date().toISOString(), por: nube.perfil.email, porNombre: nube.perfil.nombre, uid: nube.perfil.uid });
+/* línea de este equipo que no está en la nube (p. ej. dibujada antes de tener la obra asignada): se sube solo si
+   la nube no tiene ese documento, así nunca se pisa una versión de otro equipo ni se revive una línea borrada */
+function subirSiFalta(L) {
+  const ref = nube.db.collection('lineas').doc(L.id);
+  return ref.get().then(d => { if (d.exists) return false;
+    return ref.set(datosLineaNube(L)).then(() => { respaldoSupabase([L.id]); return true; }); }).catch(() => false);
+}
 function subirLineaNube(L) {
   if (!nube.activa || !nube.db || !nube.perfil) return;
-  if (!obraPermitida(L.obra)) return;
+  if (!obraPermitida(L.obra)) { avisoObraNoAsignada(L.obra); return; }
   clearTimeout(tNube.get(L.id));
   tNube.set(L.id, setTimeout(() => {
     tNube.delete(L.id);
@@ -3957,9 +3973,7 @@ function subirLineaNube(L) {
     /* si el administrador ya borró la línea en la nube, no se revive: se cierra en este equipo (salvo al restaurarla a propósito) */
     (L.restaurar ? Promise.resolve(null) : ref.get().catch(() => null)).then(d => {
       if (d && d.exists && d.data().borrada) { cerrarLineaBorrada(L.id, L.linea); return; }
-      return ref.set({ obraId: idObra(L.obra), obra: L.obra, linea: L.linea, datos: JSON.stringify(L.datos), ...(L.bom ? { bom: JSON.stringify(L.bom) } : {}), ...(L.numJ ? { numJ: JSON.stringify(L.numJ) } : {}),
-      actualizado: L.actualizado || new Date().toISOString(), por: nube.perfil.email, porNombre: nube.perfil.nombre, uid: nube.perfil.uid })
-      .then(() => respaldoSupabase([L.id]));
+      return ref.set(datosLineaNube(L)).then(() => respaldoSupabase([L.id]));
     }).catch(e => aviso('No se pudo subir la línea a la nube: ' + (e.code || e.message), 'error', 4000));
   }, 1500));
 }
@@ -4040,6 +4054,12 @@ async function bajarLineasNube() {
     n++;
   }
   if (n) aviso(`${n} línea${n > 1 ? 's' : ''} actualizada${n > 1 ? 's' : ''} desde la nube`, 'ok', 2500);
+  /* líneas de este equipo que faltan en la nube y cuya obra ya está asignada: se suben solas */
+  const enNube = new Set(remotas.map(r => r.id)), faltan = [...locales.values()].filter(L => !enNube.has(L.id) && idObra(L.obra) !== 'SIN-OBRA' && obraPermitida(L.obra) && L.datos);
+  if (faltan.length) {
+    const subidas = (await Promise.all(faltan.map(subirSiFalta))).filter(Boolean).length;
+    if (subidas) aviso(`${subidas} línea${subidas > 1 ? 's' : ''} de este equipo subida${subidas > 1 ? 's' : ''} a la nube`, 'ok', 4000);
+  }
   await refrescarCacheLineas(); renderLienzo();
   return n;
 }
@@ -4055,7 +4075,8 @@ async function abrirUsuarios() {
   const fila = u => `<div class="sd-fila" data-uid="${u.uid}">
     <div style="display:flex;gap:6px;align-items:center"><div style="flex:1;min-width:0"><b>${esc(u.nombre || u.email)}</b> <span style="font-size:11px;color:var(--s400)">${esc(u.email)} · ${u.rol === 'admin' ? 'administrador' : 'técnico'}</span></div>
       ${u.rol === 'admin' ? '' : `<label style="display:flex;gap:6px;align-items:center;text-transform:none;font-size:12px;color:${u.activo ? '#4ade80' : '#f87171'}"><input type="checkbox" data-u="activo"${u.activo ? ' checked' : ''} style="width:18px;height:18px">${u.activo ? 'activo' : 'bloqueado'}</label>`}</div>
-    ${u.rol === 'admin' ? '' : `<label>Obras asignadas</label><div style="display:flex;flex-wrap:wrap;gap:4px 10px">${obras.map(o => `<label style="display:flex;gap:4px;align-items:center;text-transform:none;font-size:12px;color:var(--s200)"><input type="checkbox" data-obra="${esc(o)}"${(u.obras || []).includes(o) ? ' checked' : ''} style="width:16px;height:16px">${esc(o)}</label>`).join('') || '<span style="font-size:11px;color:var(--s400)">Aún no hay obras</span>'}</div>`}
+    ${u.rol === 'admin' ? '' : `<label>Obras asignadas</label><div data-u="obras" style="display:flex;flex-wrap:wrap;gap:4px 10px">${obras.map(o => `<label style="display:flex;gap:4px;align-items:center;text-transform:none;font-size:12px;color:var(--s200)"><input type="checkbox" data-obra="${esc(o)}"${(u.obras || []).includes(o) ? ' checked' : ''} style="width:16px;height:16px">${esc(o)}</label>`).join('') || '<span style="font-size:11px;color:var(--s400)">Aún no hay obras</span>'}</div>`}
+    ${u.rol === 'admin' ? '' : `<div style="display:flex;gap:6px;margin-top:6px"><input data-u="nuevaObra" placeholder="Agregar obra nueva (ej. PY-26-194 RANSEN)" style="flex:1;min-width:0"><button type="button" class="btn" data-u="agregarObra">Agregar</button></div>`}
     <button type="button" class="btn" data-u="clave" style="margin-top:6px">Enviar correo para cambiar clave</button></div>`;
   abrirModal({
     titulo: 'Usuarios de INDIMON CAD',
@@ -4068,7 +4089,21 @@ async function abrirUsuarios() {
         <button type="button" class="btn ancho ambar" id="us-crear" style="margin-top:6px">Crear usuario</button></div>`,
     okTxt: 'Guardar cambios',
     alAbrir: () => {
+      /* agregar una obra nueva al técnico: queda marcada y se guarda con "Guardar cambios" */
+      const agregarObra = el => {
+        const inp = el.querySelector('[data-u="nuevaObra"]'), id = idObra(inp.value);
+        if (!inp.value.trim() || id === 'SIN-OBRA') { aviso('Escriba el nombre de la obra tal como va en el rótulo (Proyecto)', 'error'); return; }
+        const caja = el.querySelector('[data-u="obras"]'), ya = [...caja.querySelectorAll('[data-obra]')].find(i => i.dataset.obra === id);
+        if (ya) ya.checked = true;
+        else {
+          caja.querySelectorAll('span').forEach(x => x.remove());
+          caja.insertAdjacentHTML('beforeend', `<label style="display:flex;gap:4px;align-items:center;text-transform:none;font-size:12px;color:#4ade80"><input type="checkbox" data-obra="${esc(id)}" checked style="width:16px;height:16px">${esc(id)} (nueva)</label>`);
+        }
+        inp.value = ''; aviso(`Obra ${id} agregada: toque "Guardar cambios"`, 'ok', 3000);
+      };
+      $('us-lista').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-u="nuevaObra"]')) { e.preventDefault(); agregarObra(e.target.closest('[data-uid]')); } });
       $('us-lista').onclick = async e => {
+        const ag = e.target.closest('[data-u="agregarObra"]'); if (ag) { agregarObra(ag.closest('[data-uid]')); return; }
         const b = e.target.closest('[data-u="clave"]'); if (!b) return;
         const u = usuarios.find(x => x.uid === b.closest('[data-uid]').dataset.uid);
         try { await nube.auth.sendPasswordResetEmail(u.email); aviso('Correo enviado a ' + u.email, 'ok'); } catch (err) { aviso('No se pudo: ' + (err.code || err.message), 'error'); }
@@ -4091,6 +4126,8 @@ async function abrirUsuarios() {
       document.querySelectorAll('#us-lista [data-uid]').forEach(el => {
         const u = usuarios.find(x => x.uid === el.dataset.uid); if (!u || u.rol === 'admin') return;
         const activo = el.querySelector('[data-u="activo"]').checked, obrasU = [...el.querySelectorAll('[data-obra]:checked')].map(i => i.dataset.obra);
+        const escrita = el.querySelector('[data-u="nuevaObra"]')?.value.trim();   // escrita pero sin tocar "Agregar": también cuenta
+        if (escrita && idObra(escrita) !== 'SIN-OBRA' && !obrasU.includes(idObra(escrita))) obrasU.push(idObra(escrita));
         lote.update(nube.db.collection('usuarios').doc(u.uid), { activo, obras: obrasU });
       });
       lote.commit().then(() => aviso('Usuarios guardados', 'ok')).catch(e => aviso('No se pudo guardar: ' + (e.code || e.message), 'error', 4500));
