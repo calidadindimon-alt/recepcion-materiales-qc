@@ -273,7 +273,7 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
   .capa-guia{display:none!important}
   input[type=date]::-webkit-calendar-picker-indicator{display:none}
 }
-#iso-svg.oc-cotas #capa-cotas, #iso-svg.oc-cotas .ann-cota{display:none}
+#iso-svg.oc-cotas #capa-cotas text.cota:not(.err), #iso-svg.oc-cotas .ann-cota{display:none}
 #iso-svg.oc-notas .ann-nota{display:none}
 </style>
 </head>
@@ -613,6 +613,11 @@ const TIPOS = {
   elbow45_sw:    { grupo: 'acc_rs', cat: 'ACCESORIO', mat: 'forj', modo: 'nodo',    orden: 21.2, nombre: 'CODO 45° SOCKET WELD 3000#', corto: 'Codo 45° SW', base: 'elbow45', union: 'SW' },
   tee_sw:        { grupo: 'acc_rs', cat: 'ACCESORIO', mat: 'forj', modo: 'nodo',    orden: 21.3, nombre: 'TEE SOCKET WELD 3000#', corto: 'Tee SW', base: 'tee', union: 'SW' },
   cross_sw:      { grupo: 'acc_rs', cat: 'ACCESORIO', mat: 'forj', modo: 'nodo',    orden: 21.4, nombre: 'CRUZ SOCKET WELD 3000#', corto: 'Cruz SW', base: 'cross', union: 'SW' },
+  /* roscados NPT 3000# forjados (ASME B16.11): la rosca no lleva junta soldada */
+  elbow90_th:    { grupo: 'acc_rs', cat: 'ACCESORIO', mat: 'forj', modo: 'nodo',    orden: 21.5, nombre: 'CODO 90° ROSCADO NPT 3000#', corto: 'Codo 90° NPT 3000', base: 'elbow90', union: 'ROSCA' },
+  elbow45_th:    { grupo: 'acc_rs', cat: 'ACCESORIO', mat: 'forj', modo: 'nodo',    orden: 21.6, nombre: 'CODO 45° ROSCADO NPT 3000#', corto: 'Codo 45° NPT 3000', base: 'elbow45', union: 'ROSCA' },
+  tee_th:        { grupo: 'acc_rs', cat: 'ACCESORIO', mat: 'forj', modo: 'nodo',    orden: 21.7, nombre: 'TEE ROSCADA NPT 3000#', corto: 'Tee NPT 3000', base: 'tee', union: 'ROSCA' },
+  cross_th:      { grupo: 'acc_rs', cat: 'ACCESORIO', mat: 'forj', modo: 'nodo',    orden: 21.8, nombre: 'CRUZ ROSCADA NPT 3000#', corto: 'Cruz NPT 3000', base: 'cross', union: 'ROSCA' },
   /* bridas */
   flange_wn:     { grupo: 'brida', cat: 'BRIDA', mat: 'brida', modo: 'extremo', orden: 22, nombre: 'BRIDA WELDING NECK', corto: 'Brida WN', conSch: true },
   flange_so:     { grupo: 'brida', cat: 'BRIDA', mat: 'brida', modo: 'extremo', orden: 23, nombre: 'BRIDA SLIP-ON', corto: 'Brida SO' },
@@ -724,6 +729,23 @@ const FABRICANTES = {
     ['d_kp', 'pi', 'DANFOSS KP PRESOSTATO', 'KP presostato'],
     ['d_mbs', 'pi', 'DANFOSS MBS 3000 TRANSMISOR DE PRESIÓN', 'MBS transmisor P'],
     ['d_mbt', 'ti', 'DANFOSS MBT SENSOR DE TEMPERATURA', 'MBT sensor T']
+  ] },
+  /* Hansen (CI-0320): solo válvulas para refrigeración industrial / amoníaco R-717.
+     Puerto y conexiones según el boletín de cada serie; el código exacto se anota en "Código / ref. fabricante". */
+  hansen: { titulo: 'Hansen (refrigeración y amoníaco)', items: [
+    ['h_hs2', 'v_solenoid', 'HANSEN HS2 VÁLVULA SOLENOIDE PUERTO 5/32" (4 mm), ROSCADA FPT O BRIDADA (BOL. S114)', 'HS2 solenoide'],
+    ['h_hs6', 'v_solenoid', 'HANSEN HS6 VÁLVULA SOLENOIDE PUERTO 5/32" (4 mm), BRIDADA (BOL. S117)', 'HS6 solenoide'],
+    ['h_hs8a', 'v_solenoid', 'HANSEN HS8A VÁLVULA SOLENOIDE PUERTO 1/2" (13 mm), BRIDADA FPT/SW/WN/ODS (BOL. S119)', 'HS8A solenoide'],
+    ['h_hs7', 'v_solenoid', 'HANSEN HS7 VÁLVULA SOLENOIDE PUERTO 3/4"–1-1/4", BRIDADA FPT/SW/WN/ODS (BOL. S121)', 'HS7 solenoide'],
+    ['h_hs4a', 'v_solenoid', 'HANSEN HS4A VÁLVULA SOLENOIDE 3/4"–6", BRIDADA 3/4"–4" / SOLDABLE 5"–6" (BOL. S429)', 'HS4A solenoide'],
+    ['h_hs4d', 'v_solenoid', 'HANSEN HS4D VÁLVULA SOLENOIDE DE DOS PASOS 3/4"–4" (BOL. S439)', 'HS4D dos pasos'],
+    ['h_hs9b', 'v_solenoid', 'HANSEN HS9B / HS9BW VÁLVULA SOLENOIDE ACCIONADA POR GAS 1-1/4"–6" (BOL. C457)', 'HS9B por gas'],
+    ['h_hck4', 'v_check', 'HANSEN HCK4 VÁLVULA CHEQUE EN LÍNEA PUERTO 5/8"–4" (BOL. C401)', 'HCK4 cheque'],
+    ['h_hck4lr', 'v_check', 'HANSEN HCK4 "LR" VÁLVULA CHEQUE DE DRENAJE POR GRAVEDAD 2", 3", 4" (BOL. C403)', 'HCK4 LR drenaje'],
+    ['h_hck1', 'v_check', 'HANSEN HCK1 / HCK1W VÁLVULA CHEQUE TIPO PISTÓN 3/4"–6" (BOL. C449)', 'HCK1 pistón'],
+    ['h_hsck', 'v_check', 'HANSEN HSCK VÁLVULA COMBINADA DE CIERRE Y CHEQUE (STOP/CHECK) 1-1/4"–6" (BOL. C519)', 'HSCK cierre/cheque'],
+    ['h_h5600', 'v_psv', 'HANSEN H5600 VÁLVULA DE ALIVIO DE PRESIÓN POP-EYE + ACT, ROSCADA FPT (BOL. K109)', 'H5600 alivio'],
+    ['h_ezsrv', 'v_psv', 'HANSEN EZ-SRV VÁLVULA DE ALIVIO DE PRESIÓN TIPO CARTUCHO (BOL. K129)', 'EZ-SRV alivio']
   ] }
 };
 for (const [marca, { items }] of Object.entries(FABRICANTES))
@@ -1121,6 +1143,10 @@ const ROSCA_VALV = {
    E = fondo a fondo de socket (copla), J = profundidad mínima del socket. */
 const SW_A90 = tablaRosca([11.0, 13.5, 15.5, 19.0, 22.5, 27.0, 32.0, 38.0, 41.0, 57.0, 66.5]);
 const SW_A45 = tablaRosca([8.0, 8.0, 11.0, 13.0, 14.0, 17.5, 20.5, 25.5, 28.5, 32.0, 41.0]);   // 1/2"–4": ficha FEINSA codo 45° SW 3000
+/* Roscado NPT 3000# (ficha FEINSA tee recta c/rosca, ASME B16.11): A = centro a extremo, 1/4"–3".
+   En B16.11 el codo 90°, la tee y la cruz roscados tienen el mismo A. Codo 45°: sin ficha (largo manual). */
+const TH3000_A90 = tablaRosca([25, 28, 33, 38, 44, 51, 60, 64, 83, 95, null]);
+const TH3000 = { elbow90_th: TH3000_A90, tee_th: TH3000_A90, cross_th: TH3000_A90, elbow45_th: {} };
 const SW_E_COPLA = tablaRosca([6.5, 6.5, 9.5, 9.5, 12.5, 12.5, 12.5, 19.0, 19.0, 19.0, 19.0]);
 /* Copla reductora SW 3000# (ficha FEINSA): E = largo entre fondos de socket, por mayor x menor */
 const SW_E_COPLA_RED = { '3/4"x1/2"': 9.5, '1"x3/4"': 12.5, '1"x1/2"': 12.5, '1-1/4"x1"': 12.5, '1-1/4"x3/4"': 12.5, '1-1/2"x1"': 12.5,
@@ -1176,6 +1202,7 @@ function descuentoOlet(c) {
 /* Origen del largo por defecto de un accesorio (para el panel); null si no hay dato */
 function fuenteLargo(c) {
   if (OLET_A[c.type]) return OLET_A[c.type][c.npsRed || c.nps] ? 'ficha FEINSA (ramal)' : null;
+  if (TH3000[c.type]) return TH3000[c.type][c.nps] ? 'ficha FEINSA 3000# NPT' : null;
   if (tipoUnion(c) === 'SW') return largoAccesorio(c) ? 'ASME B16.11' : null;
   const fab = LARGO_FAB[c.type];
   if (fab) return fab.mm[c.nps] ? 'hoja Danfoss' : null;
@@ -1188,6 +1215,7 @@ function fuenteLargo(c) {
 function largoAccesorio(c) {
   if (OLET_A[c.type]) return descuentoOlet(c);
   if (c.largo != null && c.largo !== '') return Math.max(0, Number(c.largo) || 0);
+  if (TH3000[c.type]) { const A = TH3000[c.type][c.nps] || 0; return A ? Math.max(0, A - (ROSCA_E[c.nps] || 0)) / 1000 : 0; }
   if (tipoUnion(c) === 'SW') {
     if (c.type === 'coupling_red') return (SW_E_COPLA_RED[`${c.nps}x${c.npsRed}`] || 0) / 1000;
     const tabla = { elbow90_sw: SW_A90, tee_sw: SW_A90, cross_sw: SW_A90, elbow45_sw: SW_A45, coupling: SW_E_COPLA }[c.type];
@@ -1399,7 +1427,7 @@ function renderLienzo() {
     const P = aPantalla(c.coords[0]), T = TIPOS[c.type], dib = T.base || c.type;
     if (T.modo === 'nodo') {
       simbolos += simboloNodo(c, P, sel);
-      const tag = { elbow90_sw: 'SW', elbow45_sw: 'SW 45°', tee_sw: 'SW', cross_sw: 'SW' }[c.type] || { elbow45: '45°', elbow90_sr: 'RC', tee_red: 'TR' }[dib];
+      const tag = { elbow90_sw: 'SW', elbow45_sw: 'SW 45°', tee_sw: 'SW', cross_sw: 'SW', elbow90_th: 'NPT', elbow45_th: 'NPT 45°', tee_th: 'NPT', cross_th: 'NPT' }[c.type] || { elbow45: '45°', elbow90_sr: 'RC', tee_red: 'TR' }[dib];
       if (tag) {
         const cand = [];
         for (const d of [12, 18, 25]) for (const k of [7, 5, 1, 3, 6, 2, 0, 4]) { const a = k * Math.PI / 4; cand.push({ x: P.x + Math.cos(a) * d, y: P.y - Math.sin(a) * d }); }
@@ -1457,7 +1485,7 @@ function renderLienzo() {
         <path d="M${xa} 0H${xb - s * 4}" stroke="#1d4ed8" stroke-width="1.4"/><polygon points="${xb},0 ${xb - s * 6},-3.2 ${xb - s * 6},3.2" fill="#1d4ed8"/></g>`;
     } else textos += `<text class="${E.clase}" text-anchor="middle" dominant-baseline="central" transform="${tf}">${esc(E.texto)}</text>`;
   }
-  simbolos += cuadroConexiones();
+  simbolos += `<g class="ann-nota">${cuadroConexiones()}</g>`;
   $('capa-tuberia').innerHTML = tubos;
   $('capa-simbolos').innerHTML = simbolos;
   $('capa-cotas').innerHTML = textos;
@@ -1476,13 +1504,33 @@ async function refrescarCacheLineas() {
 const nombreLineaDestino = c => (cacheLineas.find(x => x.id === c.destino) || {}).linea || c.destinoTxt || '(elija la línea)';
 const TXT_SENTIDO = { sigue: 'CONTINÚA EN', viene: 'VIENE DE' };
 const POS_NOTA = { 'ab-der': [1, 1], 'ab-izq': [-1, 1], 'ar-der': [1, -1], 'ar-izq': [-1, -1] };
+/* lugar automático del texto de la nota: la esquina donde el texto no tapa tubos ni piezas;
+   a igual choque, la que sigue la dirección de la continuación (hacia afuera del dibujo) */
+function posAutoNota(c, P, lin) {
+  const u = unitAng(c.rotation), W = Math.max(...lin.map(t => t.length)) * 6.2 + 12, puntos = [];
+  for (const o of estado.components) {
+    if (o.id === c.id || !o.coords || !o.coords.length) continue;
+    const a = aPantalla(o.coords[0]);
+    if (o.coords.length > 1) { const b = aPantalla(o.coords[1]); for (let t = 0; t <= 1.001; t += 0.1) puntos.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }); }
+    else puntos.push(a);
+  }
+  let mejor = null;
+  for (const [sx, sy] of Object.values(POS_NOTA)) {
+    const K = { x: P.x + sx * 46, y: P.y + sy * 58 }, x0 = K.x + sx * 10, y0 = sy > 0 ? K.y + 4 : K.y - (lin.length - 1) * 13 - 2;
+    const x1 = (sx > 0 ? x0 : x0 - W) - 6, x2 = (sx > 0 ? x0 + W : x0) + 6, y1 = y0 - 15, y2 = y0 + (lin.length - 1) * 13 + 8;
+    const choques = puntos.filter(q => q.x >= x1 && q.x <= x2 && q.y >= y1 && q.y <= y2).length;
+    const pen = choques * 10 - (sx * u.x + sy * u.y);
+    if (!mejor || pen < mejor.pen) mejor = { pen, s: [sx, sy] };
+  }
+  return mejor.s;
+}
 function lineasNotaContinua(c) {
   return [TXT_SENTIDO[c.sentido] || TXT_SENTIDO.sigue, nombreLineaDestino(c), c.ewVal ? `${c.ewDir || 'E'} ${c.ewVal}` : '', c.nsVal ? `${c.nsDir || 'N'} ${c.nsVal}` : '', c.nota || ''].filter(Boolean);
 }
 function dibujoContinua(c, P, sel) {
   const u = unitAng(c.rotation), n = { x: -u.y, y: u.x }, Q = { x: P.x + u.x * 28, y: P.y + u.y * 28 };
-  const [sx, sy] = POS_NOTA[c.posNota] || POS_NOTA['ab-der'], K = { x: P.x + sx * 46, y: P.y + sy * 58 };
-  const lin = lineasNotaContinua(c), x0 = K.x + sx * 10, y0 = sy > 0 ? K.y + 4 : K.y - (lin.length - 1) * 13 - 2;
+  const lin = lineasNotaContinua(c), [sx, sy] = POS_NOTA[c.posNota] || posAutoNota(c, P, lin), K = { x: P.x + sx * 46, y: P.y + sy * 58 };
+  const x0 = K.x + sx * 10, y0 = sy > 0 ? K.y + 4 : K.y - (lin.length - 1) * 13 - 2;
   const corte = `M${(Q.x + n.x * 7).toFixed(1)} ${(Q.y + n.y * 7).toFixed(1)}Q${(Q.x + u.x * 6).toFixed(1)} ${(Q.y + u.y * 6).toFixed(1)} ${(Q.x - n.x * 7).toFixed(1)} ${(Q.y - n.y * 7).toFixed(1)}`;
   const ang = Math.atan2(K.y - P.y, K.x - P.x), fl = (d, a) => `${(P.x + Math.cos(ang + a) * d).toFixed(1)},${(P.y + Math.sin(ang + a) * d).toFixed(1)}`;
   return `<g class="cmp${sel}" data-id="${c.id}"><rect class="hit" x="${Math.min(P.x, Q.x) - 8}" y="${Math.min(P.y, Q.y) - 8}" width="${Math.abs(Q.x - P.x) + 16}" height="${Math.abs(Q.y - P.y) + 16}"/>
@@ -2179,6 +2227,7 @@ function generarJuntas() {
   const tipoJunta = o => o.type === 'flange_so' ? 'FILETE' : o.type === 'pipe' ? 'BW' : tipoUnion(o) === 'SW' ? 'SW' : 'BW';
   const agregar = (scr, origen, nps) => {
     if (!esBW(origen)) { omitidas.add(SPECS[origen.schedule]?.corto || origen.schedule); return; }
+    if (TIPOS[origen.type]?.union === 'ROSCA') { omitidas.add('accesorios roscados'); return; }
     /* entre dos piezas pegadas (tramo accesorio con accesorio) hay una sola junta */
     const enSeg = (q, p) => { const a = aPantalla(p.coords[0]), b = aPantalla(p.coords[1]), dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1, t = ((q.x - a.x) * dx + (q.y - a.y) * dy) / L2;
       return t > 0.02 && t < 0.98 && Math.hypot(a.x + t * dx - q.x, a.y + t * dy - q.y) < 2; };
@@ -4050,7 +4099,7 @@ function renderPanelSeleccion() {
         <div><label>E / W</label>${sel('ewDir', c.ewDir || 'E', [['E', 'E'], ['W', 'W']])}</div><div><label>Coordenada</label><input data-p="ewVal" maxlength="14" inputmode="decimal" value="${esc(c.ewVal || '')}" placeholder="2764"></div>
         <div><label>N / S</label>${sel('nsDir', c.nsDir || 'N', [['N', 'N'], ['S', 'S']])}</div><div><label>Coordenada</label><input data-p="nsVal" maxlength="14" inputmode="decimal" value="${esc(c.nsVal || '')}" placeholder="10521"></div></div>
       <label>Nota (opcional)</label><input data-p="nota" maxlength="40" value="${esc(c.nota || '')}" placeholder="Ej: VER P&ID 1234">
-      <label>Lugar del texto</label>${sel('posNota', c.posNota || 'ab-der', [['ab-der', 'Abajo a la derecha'], ['ab-izq', 'Abajo a la izquierda'], ['ar-der', 'Arriba a la derecha'], ['ar-izq', 'Arriba a la izquierda']])}
+      <label>Lugar del texto</label>${sel('posNota', c.posNota || 'auto', [['auto', 'Automático (donde no estorbe)'], ['ab-der', 'Abajo a la derecha'], ['ab-izq', 'Abajo a la izquierda'], ['ar-der', 'Arriba a la derecha'], ['ar-izq', 'Arriba a la izquierda']])}
       <div style="font-size:11px;color:var(--s400);margin-top:4px">El nombre se toma de la línea elegida: si la renombran, la nota se actualiza. En esa línea aparece sola la nota de regreso (cuadro CONEXIONES).</div>
       <div class="acc"><button class="btn peligro" data-acc="borrar"><svg class="ico" viewBox="0 0 24 24"><use href="#i-trash"/></svg>Borrar</button></div>`;
     p.hidden = false; return;
@@ -4225,6 +4274,7 @@ const GIROS_TXT = ['hacia arriba', 'hacia abajo', 'hacia un lado', 'hacia el otr
 const PISTAS = {
   cota: 'Cota: toque el primer punto (pieza, extremo de tubo o punto del tubo)',
   pan: 'Mover: arrastre la hoja · pellizque para zoom',
+  conjunto: 'Mover todo: arrastre el isométrico completo; las conexiones, cotas y juntas no cambian',
   select: 'Tocar: seleccione un componente para editarlo',
   pipe: 'Tubería: arrastre, o toque inicio y toque cada punto'
 };
@@ -4235,7 +4285,7 @@ function setActiveTool(t) {
   herramienta = t;
   document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('activa', b.dataset.tool === t));
   document.querySelectorAll('[data-rapida]').forEach(b => b.classList.toggle('activa', b.dataset.rapida === t));
-  svg.classList.toggle('modo-pan', t === 'pan'); svg.classList.toggle('modo-sel', t === 'select');
+  svg.classList.toggle('modo-pan', t === 'pan' || t === 'conjunto'); svg.classList.toggle('modo-sel', t === 'select');
   if (t !== 'select') seleccionar(null);
   limpiarGuia(); actualizarBarraEstado();
   if (window.innerWidth < 1024) toggleSidebar(false);
@@ -4288,7 +4338,7 @@ svg.addEventListener('pointerdown', e => {
   e.preventDefault();
   const pt = puntoSVG(e), R = radioCaptura(e);
   if (herramienta === 'pan' || e.button === 1) { arrastreHoja = { x: e.clientX, y: e.clientY }; svg.style.cursor = 'grabbing'; return; }
-  if (herramienta === 'conjunto') { conjuntoArr = { p0: pt, d: { x: 0, y: 0 } }; return; }
+  if (herramienta === 'conjunto') { conjuntoArr = { p0: pt, dp: 0, dq: 0 }; return; }
   if (herramienta === 'select') {
     /* piezas bajo el dedo: si ya hay una seleccionada aquí, un nuevo toque pasa a la siguiente (codo → tramo corto…) */
     const ids = [...new Set(document.elementsFromPoint(e.clientX, e.clientY).map(el => el.closest && el.closest('#iso-svg [data-id]')).filter(Boolean).map(g => g.dataset.id))];
@@ -4329,7 +4379,13 @@ svg.addEventListener('pointermove', e => {
     vp.scrollLeft -= e.clientX - arrastreHoja.x; vp.scrollTop -= e.clientY - arrastreHoja.y;
     arrastreHoja = { x: e.clientX, y: e.clientY }; return;
   }
-  if (conjuntoArr) { const q = puntoSVG(e); conjuntoArr.d = { x: q.x - conjuntoArr.p0.x, y: q.y - conjuntoArr.p0.y }; for (const id of CAPAS_CONJUNTO) $(id).setAttribute('transform', `translate(${conjuntoArr.d.x},${conjuntoArr.d.y})`); return; }
+  if (conjuntoArr) {
+    const q = puntoSVG(e), a = aRed(conjuntoArr.p0.x, conjuntoArr.p0.y), b = aRed(q.x, q.y);
+    conjuntoArr.dp = Math.round(b[0] - a[0]); conjuntoArr.dq = Math.round(b[1] - a[1]);
+    const o = aPantalla([0, 0]), m = aPantalla([conjuntoArr.dp, conjuntoArr.dq]);
+    for (const id of CAPAS_CONJUNTO) $(id).setAttribute('transform', `translate(${(m.x - o.x).toFixed(1)},${(m.y - o.y).toFixed(1)})`);
+    return;
+  }
   const pt = puntoSVG(e), R = radioCaptura(e);
   if (herramienta === 'pipe') {
     if (trazo && trazo.down && Math.hypot(e.clientX - trazo.down.x, e.clientY - trazo.down.y) > 8) trazo.movido = true;
@@ -4343,7 +4399,7 @@ function finPuntero(e, cancelado) {
   if (conjuntoArr) {   /* mover todo: el dibujo entero se desplaza en pasos de la malla; las conexiones no cambian */
     const C = conjuntoArr; conjuntoArr = null; for (const id of CAPAS_CONJUNTO) $(id).removeAttribute('transform');
     if (cancelado) return;
-    const a = aRed(C.p0.x, C.p0.y), b = aRed(C.p0.x + C.d.x, C.p0.y + C.d.y), dp = Math.round(b[0] - a[0]), dq = Math.round(b[1] - a[1]);
+    const dp = C.dp, dq = C.dq;
     if (dp || dq) commit(() => estado.components.forEach(c => { if (c.coords) c.coords = c.coords.map(([p, q]) => [p + dp, q + dq]); }));
     return;
   }
@@ -4655,6 +4711,8 @@ function exportToExcel() {
 }
 function imprimirA3() {
   seleccionar(null); terminarTrazo();
+  const ocultas = [$('chk-ocultar-cotas').checked && 'las cotas', $('chk-ocultar-notas').checked && 'las notas'].filter(Boolean);
+  if (ocultas.length && !confirm(`Tiene ocultas ${ocultas.join(' y ')}: no saldrán en el PDF. ¿Imprimir así?`)) return;
   if (document.activeElement) document.activeElement.blur();
   setTimeout(() => window.print(), 60);
 }
@@ -4778,7 +4836,7 @@ const claro = s => s.replace(/class="sb"/g, 'fill="#0f172a" stroke="#e2e8f0" str
 const iconoSimbolo = t => { const b = TIPOS[t].base || t, s = claro(ICONO_NODO[b] || SIM[b] || ''); return TIPOS[t].modo === 'equipo' ? `<g transform="scale(.6)">${s}</g>` : s; };
 const botonHerr = (tool, etiqueta, dibujo, esIcono) => `<button class="herr" data-tool="${esc(tool)}" onclick="setActiveTool('${esc(tool)}')" title="${esc(TIPOS[tool]?.nombre || etiqueta)}">
     ${esIcono ? `<svg class="ico" viewBox="0 0 24 24" style="width:22px;height:22px"><use href="#i-${dibujo}"/></svg>` : `<svg class="sim" viewBox="-20 -20 40 40" style="stroke:#e2e8f0">${dibujo}</svg>`}<span>${esc(etiqueta)}</span></button>`;
-const gruposAbiertos = new Set(['acc_bw', 'val', 'equipo', 'junta', 'anot', 'propio', 'fab_danfoss']);
+const gruposAbiertos = new Set(['acc_bw', 'val', 'equipo', 'junta', 'anot', 'propio', 'fab_danfoss', 'fab_hansen']);
 function construirCatalogo() {
   const filtro = quitarTildes($('buscar-sim').value).toLowerCase().trim();
   const html = GRUPOS.map(([g, titulo]) => {
