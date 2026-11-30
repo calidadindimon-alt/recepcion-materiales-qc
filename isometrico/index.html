@@ -776,8 +776,8 @@ const UNIDADES = ['ML', 'm', 'UND', 'GLB', 'KG', 'JGO'];
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v49';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-11-30T12:00';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v50';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-11-30T16:00';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -1175,9 +1175,32 @@ const LARGO_FAB = {
   /* SVA-S paso recto (extremos a tope, hoja AI242886444057): G por DN 6–200 */
   d_sva:    { union: 'BW', mm: { '1/4"': 70, '3/8"': 120, '1/2"': 120, '3/4"': 120, '1"': 155, '1-1/4"': 155, '1-1/2"': 155, '2"': 148, '2-1/2"': 176, '3"': 216, '4"': 264, '6"': 370, '8"': 464 } }
 };
+/* Hansen (CI-0320, tablas "Installation Dimensions"): largo instalado con sus bridas de acople, mm.
+   fpt/sw = columna FPT, SW; wn = columna WN, ODS; "todas" = una sola medida C para cualquier conexión.
+   5" y 6" son de extremos para soldar (L1 = 518). HS4D sin tabla propia: usa el cuerpo del HS4A.
+   H5600, EZ-SRV y HSCK son angulares (entrada abajo, salida al lado): largo manual. */
+const H_FS = { '3/4"': 208, '1"': 208, '1-1/4"': 208, '1-1/2"': 315, '2"': 315, '2-1/2"': 330, '3"': 391, '4"': 432, '5"': 518, '6"': 518 };
+const H_WN = { '3/4"': 227, '1"': 227, '1-1/4"': 227, '1-1/2"': 340, '2"': 340, '2-1/2"': 356, '3"': 417, '4"': 521, '5"': 518, '6"': 518 };
+const hDesde = (t, desde, hasta) => { const k = Object.keys(t), a = k.indexOf(desde), b = hasta ? k.indexOf(hasta) : k.length - 1; return Object.fromEntries(k.slice(a, b + 1).map(n => [n, t[n]])); };
+const HANSEN_L = {
+  h_hs2:    { bol: 'S114', fpt: { '1/4"': 57, '3/8"': 57, '1/2"': 57 }, sw: { '1/4"': 76, '3/8"': 76, '1/2"': 76, '3/4"': 76 }, wn: { '1/4"': 96, '3/8"': 96, '1/2"': 96, '3/4"': 96 } },
+  h_hs6:    { bol: 'S117', todas: { '1/4"': 76, '3/8"': 76, '1/2"': 76, '3/4"': 76 } },
+  h_hs8a:   { bol: 'S119', todas: { '3/8"': 76, '1/2"': 76, '3/4"': 76 } },
+  h_hs7:    { bol: 'S121', todas: { '3/4"': 210, '1"': 210, '1-1/4"': 210 } },
+  h_hs4a:   { bol: 'S429', fpt: H_FS, sw: H_FS, wn: H_WN },
+  h_hs4d:   { bol: 'S429 (cuerpo HS4A)', fpt: hDesde(H_FS, '3/4"', '4"'), sw: hDesde(H_FS, '3/4"', '4"'), wn: hDesde(H_WN, '3/4"', '4"') },
+  h_hs9b:   { bol: 'C457', fpt: hDesde(H_FS, '1-1/4"'), sw: hDesde(H_FS, '1-1/4"'), wn: hDesde(H_WN, '1-1/4"') },
+  h_hck4:   { bol: 'C401', todas: { '3/8"': 89, '1/2"': 89, '3/4"': 114, '1"': 114, '1-1/4"': 114, '1-1/2"': 162, '2"': 162, '2-1/2"': 191, '3"': 191, '4"': 203 } },
+  h_hck4lr: { bol: 'C403', todas: { '2"': 162, '3"': 191, '4"': 203 } },
+  h_hck1:   { bol: 'C449', fpt: H_FS, sw: H_FS, wn: H_WN }
+};
+/* conexión con el tubo: la elegida en el panel (por defecto WN, soldada a tope); 5" y 6" siempre soldables */
+const conexHansen = c => (c.nps === '5"' || c.nps === '6"') && HANSEN_L[c.type]?.wn ? 'wn' : (['wn', 'sw', 'fpt'].includes(c.conex) ? c.conex : 'wn');
+const largoHansen = c => { const H = HANSEN_L[c.type]; if (!H) return 0; const t = H.todas || H[conexHansen(c)]; return (t && t[c.nps]) || 0; };
 /* Tipo de unión del accesorio con el tubo: BW (a tope), SW (socket weld), ROSCA, BRIDA/WAFER, CEMENTO… */
 function tipoUnion(c) {
   const T = TIPOS[c.type];
+  if (HANSEN_L[c.type]) return { wn: 'BW', sw: 'SW', fpt: 'ROSCA' }[conexHansen(c)];
   if (T.union) return T.union;
   const fab = LARGO_FAB[c.type]; if (fab) return fab.union || (fab.rosca ? 'ROSCA' : 'BRIDA');
   if (OLET_A[c.type]) return c.type === 'weldolet' ? 'BW' : c.type === 'sockolet' ? 'SW' : 'ROSCA';
@@ -1203,6 +1226,7 @@ function descuentoOlet(c) {
 function fuenteLargo(c) {
   if (OLET_A[c.type]) return OLET_A[c.type][c.npsRed || c.nps] ? 'ficha FEINSA (ramal)' : null;
   if (TH3000[c.type]) return TH3000[c.type][c.nps] ? 'ficha FEINSA 3000# NPT' : null;
+  if (HANSEN_L[c.type]) return largoHansen(c) ? `boletín Hansen ${HANSEN_L[c.type].bol}` : null;
   if (tipoUnion(c) === 'SW') return largoAccesorio(c) ? 'ASME B16.11' : null;
   const fab = LARGO_FAB[c.type];
   if (fab) return fab.mm[c.nps] ? 'hoja Danfoss' : null;
@@ -1216,6 +1240,10 @@ function largoAccesorio(c) {
   if (OLET_A[c.type]) return descuentoOlet(c);
   if (c.largo != null && c.largo !== '') return Math.max(0, Number(c.largo) || 0);
   if (TH3000[c.type]) { const A = TH3000[c.type][c.nps] || 0; return A ? Math.max(0, A - (ROSCA_E[c.nps] || 0)) / 1000 : 0; }
+  if (HANSEN_L[c.type]) {   /* WN: largo completo · SW: menos 2 sockets · FPT: menos 2 roscas */
+    const L = largoHansen(c), cx = conexHansen(c); if (!L) return 0;
+    return Math.max(0, cx === 'fpt' ? L - 2 * (ROSCA_E[c.nps] || 0) : cx === 'sw' ? L - 2 * (SW_J[c.nps] || 0) : L) / 1000;
+  }
   if (tipoUnion(c) === 'SW') {
     if (c.type === 'coupling_red') return (SW_E_COPLA_RED[`${c.nps}x${c.npsRed}`] || 0) / 1000;
     const tabla = { elbow90_sw: SW_A90, tee_sw: SW_A90, cross_sw: SW_A90, elbow45_sw: SW_A45, coupling: SW_E_COPLA }[c.type];
@@ -2227,7 +2255,7 @@ function generarJuntas() {
   const tipoJunta = o => o.type === 'flange_so' ? 'FILETE' : o.type === 'pipe' ? 'BW' : tipoUnion(o) === 'SW' ? 'SW' : 'BW';
   const agregar = (scr, origen, nps) => {
     if (!esBW(origen)) { omitidas.add(SPECS[origen.schedule]?.corto || origen.schedule); return; }
-    if (TIPOS[origen.type]?.union === 'ROSCA') { omitidas.add('accesorios roscados'); return; }
+    if (TIPOS[origen.type]?.union === 'ROSCA' || (HANSEN_L[origen.type] && tipoUnion(origen) === 'ROSCA')) { omitidas.add('accesorios roscados'); return; }
     /* entre dos piezas pegadas (tramo accesorio con accesorio) hay una sola junta */
     const enSeg = (q, p) => { const a = aPantalla(p.coords[0]), b = aPantalla(p.coords[1]), dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1, t = ((q.x - a.x) * dx + (q.y - a.y) * dy) / L2;
       return t > 0.02 && t < 0.98 && Math.hypot(a.x + t * dx - q.x, a.y + t * dy - q.y) < 2; };
@@ -4115,6 +4143,8 @@ function renderPanelSeleccion() {
       ${c.libre && PLANOS[c.libre.plano] && !dirEntre(c.coords[0], c.coords[1]) ? `<label>Ángulo · plano ${PLANOS[c.libre.plano].nombre} (° desde ${PLANOS[c.libre.plano].ref})</label>
       <input data-p="angulo" type="number" step="0.1" inputmode="decimal" value="${c.libre.ang}">` : ''}` : ''}
     ${c.type === 'pipe' ? `<div style="margin-top:6px;font:600 12px var(--mono);color:${longitudCorte(c) <= 0 ? '#f87171' : 'var(--verde)'}">Corte: ${fmtLong(Math.max(0, longitudCorte(c)))} · descuento acc.: ${fmtLong(descuentoTubo(c))}</div>` : ''}
+    ${HANSEN_L[c.type] ? `<label>Conexión al tubo (brida de acople Hansen)${(c.nps === '5"' || c.nps === '6"') && HANSEN_L[c.type].wn ? ' · 5" y 6": extremos para soldar' : ''}</label>
+      <select data-p="conex">${[['wn', 'WN / ODS · soldada a tope'], ['sw', 'SW · socket weld'], ['fpt', c.type === 'h_hs2' ? 'FPT · cuerpo roscado' : 'FPT · roscada']].map(([a, t]) => `<option value="${a}"${a === conexHansen(c) ? ' selected' : ''}>${t}</option>`).join('')}</select>` : ''}
     ${c.type !== 'pipe' && c.type !== 'weld' && !TIPOS[c.type].noBOM && T.modo !== 'equipo' ? `<label>Largo / descuento al tubo (${txtUnidad()})${c.largo != null ? ' · manual' : fuenteLargo(c) ? ' · ' + fuenteLargo(c) : ' · sin dato'}</label>
       <input data-p="largo" type="number" step="any" min="0" inputmode="decimal" placeholder="vacío = tabla" value="${c.largo != null || largoAccesorio(c) ? aUnidad(largoAccesorio(c)) : ''}">` : ''}
     ${c.type === 'pipe' && !c.directo && longitudCorte(c) <= 0 ? `<div style="margin-top:8px;padding:8px;border:1px solid #f59e0b;border-radius:8px;font-size:12px;color:#fcd34d">
