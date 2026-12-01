@@ -794,8 +794,8 @@ const UNIDADES = ['ML', 'm', 'UND', 'GLB', 'KG', 'JGO'];
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v58';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-02T22:00';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v59';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-03T14:00';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -1107,6 +1107,20 @@ function normalSimbolo(ang, giro) {
   const lado = Math.abs(e.x * h1.x + e.y * h1.y) <= Math.abs(e.x * h2.x + e.y * h2.y) ? h1 : h2;
   const ops = esVertical(ang) ? [h1, { x: -h1.x, y: -h1.y }, h2, { x: -h2.x, y: -h2.y }] : [{ x: 0, y: 1 }, { x: 0, y: -1 }, lado, { x: -lado.x, y: -lado.y }];
   return ops[g];
+}
+/* salida de una media copla u olet: la fijada al girar el ramal, o sola hacia el ramal unido en ese punto
+   (el tubo que nace allí y no va en la dirección del cabezal); "Girar 90°" la deja en las 4 posiciones de siempre */
+const PIEZAS_SALIDA = ['half_coupling', 'weldolet', 'sockolet', 'threadolet'];
+function salidaPieza(c) {
+  if (c.salidaAng != null) return c.salidaAng;
+  if (!PIEZAS_SALIDA.includes(c.type) || c.sinSalidaAuto) return null;
+  const P = c.coords[0], e = unitAng(c.rotation);
+  for (const t of tuberias()) {
+    if (!igual(t.coords[0], P) && !igual(t.coords[1], P)) continue;
+    const otro = igual(t.coords[0], P) ? t.coords[1] : t.coords[0], a = angPantalla(P, otro), u = unitAng(a);
+    if (Math.abs(u.x * e.x + u.y * e.y) < 0.985) return a;   // no va a lo largo del cabezal: es el ramal
+  }
+  return null;
 }
 function matrizSimbolo(ang, s, giro, salida) {
   /* salida: dirección exacta (en pantalla) de la salida de una media copla u olet hacia su ramal; el símbolo crece hacia −n */
@@ -1545,7 +1559,7 @@ function renderLienzo() {
       for (const d of [18, 24, 31]) for (const k of [2, 6, 1, 3, 5, 7, 0, 4]) { const a = k * Math.PI / 4; cand.push({ x: P.x + Math.cos(a) * d, y: P.y - Math.sin(a) * d }); }
       etiquetas.push({ texto: tag, clase: 'angl', w: 22, h: 11, rot: 0, cand, prio: 3 });
     }
-    simbolos += `<g class="cmp${sel}" data-id="${c.id}" transform="${matrizSimbolo(c.rotation, P, c.giro, c.salidaAng)}">
+    simbolos += `<g class="cmp${sel}" data-id="${c.id}" transform="${matrizSimbolo(c.rotation, P, c.giro, salidaPieza(c))}">
       <rect class="hit" x="-14" y="-16" width="28" height="28"/>${SIM[dib] || SIM.coupling}</g>`;
   }
   etiquetas.sort((a, b) => a.prio - b.prio);
@@ -1782,6 +1796,67 @@ function sobreTubo(P, c) {
   return t > 1e-6 && t < 1 - 1e-6 && Math.hypot(a.x + t * dx - s.x, a.y + t * dy - s.y) < 0.5;
 }
 const tocaTubo = (P, c) => igual(c.coords[0], P) || igual(c.coords[1], P) || sobreTubo(P, c);
+/* ---------- Alargar / Acortar (como en AutoCAD): el extremo de un tubo se mueve sobre su misma dirección
+   hasta tocar otro tubo (intersección de las rectas) o una pieza / extremo de tubo (proyección sobre la recta).
+   Las piezas que había en ese extremo se mueven con él. ---------- */
+let alargarSel = null;
+function tuboBajo(pt, R, excepto) {
+  let mejor = null, dmin = R;
+  for (const c of tuberias()) {
+    if (c === excepto) continue;
+    const A = aPantalla(c.coords[0]), B = aPantalla(c.coords[1]), dx = B.x - A.x, dy = B.y - A.y, L2 = dx * dx + dy * dy; if (!L2) continue;
+    const t = Math.max(0, Math.min(1, ((pt.x - A.x) * dx + (pt.y - A.y) * dy) / L2)), d = Math.hypot(pt.x - (A.x + t * dx), pt.y - (A.y + t * dy));
+    if (d < dmin) { dmin = d; mejor = c; }
+  }
+  return mejor;
+}
+function puntoBajo(pt, R, excepto) {   // pieza o extremo de otro tubo cerca del toque
+  let mejor = null, dmin = R;
+  for (const o of estado.components) {
+    if (o === excepto || !o.coords || ['cota', 'cotaAng', 'coord', 'elev', 'cont', 'weld', 'flow', 'slope'].includes(o.type)) continue;
+    for (const P of o.type === 'pipe' ? o.coords : [o.coords[0]]) { const s = aPantalla(P), d = Math.hypot(s.x - pt.x, s.y - pt.y); if (d < dmin) { dmin = d; mejor = P; } }
+  }
+  return mejor;
+}
+function clicAlargar(pt, R) {
+  if (!alargarSel) {
+    const t = tuboBajo(pt, R * 1.5); if (!t) { aviso('Toque el tubo que quiere alargar o acortar, cerca del extremo que va a mover', 'error', 2500); return; }
+    const a = aPantalla(t.coords[0]), b = aPantalla(t.coords[1]), ext = Math.hypot(pt.x - a.x, pt.y - a.y) <= Math.hypot(pt.x - b.x, pt.y - b.y) ? 0 : 1;
+    alargarSel = { t, ext };
+    $('capa-guia').innerHTML = indicadorSnap(t.coords[ext], true);
+    $('pista').textContent = 'Alargar/Acortar: ahora toque el tubo, codo o pieza hasta donde debe llegar';
+    return;
+  }
+  const { t, ext } = alargarSel; alargarSel = null; limpiarGuia(); actualizarBarraEstado();
+  if (!estado.components.includes(t)) return;
+  const F = aPantalla(t.coords[1 - ext]), E = aPantalla(t.coords[ext]), d = { x: E.x - F.x, y: E.y - F.y }, dd = d.x * d.x + d.y * d.y;
+  if (!dd) return;
+  let N = null, exacto = null;
+  const P = puntoBajo(pt, R, t);
+  if (P) {
+    /* hasta una pieza o extremo: proyección sobre la recta del tubo; si cae justo sobre la recta se une exacto */
+    const s = aPantalla(P), u = ((s.x - F.x) * d.x + (s.y - F.y) * d.y) / dd, Q = { x: F.x + d.x * u, y: F.y + d.y * u };
+    if (Math.hypot(Q.x - s.x, Q.y - s.y) < 2.5) exacto = P;
+    N = u > 0.02 ? Q : null;
+  } else {
+    const o = tuboBajo(pt, R * 1.5, t);
+    if (!o) { aviso('Toque un tubo, codo o pieza para marcar hasta dónde llega', 'error', 2500); return; }
+    const A = aPantalla(o.coords[0]), B = aPantalla(o.coords[1]), e = { x: B.x - A.x, y: B.y - A.y }, den = d.x * e.y - d.y * e.x;
+    if (Math.abs(den) < 1e-9) { aviso('Los dos tubos son paralelos: no se cruzan', 'error', 2500); return; }
+    const u = ((A.x - F.x) * e.y - (A.y - F.y) * e.x) / den;
+    N = u > 0.02 ? { x: F.x + d.x * u, y: F.y + d.y * u } : null;
+  }
+  if (!N) { aviso('Así el tubo quedaría sin largo o al revés: toque un punto hacia el otro lado', 'error', 3000); return; }
+  const viejo = t.coords[ext], nuevo = exacto ? exacto.slice() : red6(aRed(N.x, N.y));
+  if (igual(viejo, nuevo)) { aviso('El tubo ya llega a ese punto', 'ok', 1500); return; }
+  commit(() => {
+    for (const o of estado.components) if (o !== t && o.type !== 'pipe' && o.coords) o.coords = o.coords.map(Q => igual(Q, viejo) ? nuevo.slice() : Q);
+    t.coords[ext] = nuevo;
+    if (!t.lengthManual) t.length = longitudTubo(t);
+  });
+  const mas = Math.hypot(...(([a, b]) => [b.x - a.x, b.y - a.y])([F, aPantalla(nuevo)])) > Math.sqrt(dd);
+  aviso(`Tubo ${mas ? 'alargado' : 'acortado'} hasta ${exacto ? 'la pieza' : 'el otro tubo'}${t.lengthManual ? ' · revise su longitud real (está escrita a mano)' : ''}`, 'ok', 3000);
+}
 /* ---------- Rumbo en planta: girar un ramal 0–360° alrededor del punto donde nace ----------
    El ramal queda horizontal (plano H, ángulo desde N) y conserva su largo. Nace en el extremo que toca otra tubería;
    el otro extremo debe estar libre (sin otro tubo): las piezas que hay allí (válvula, brida, tapón…) se mueven con él.
@@ -4660,7 +4735,7 @@ $('panel-sel').addEventListener('click', e => {
     c.rotation = normAng(c.rotation + 180);
     if (REDUCTORES_LINEA.includes(c.type)) aplicarReduccion(c);
   });
-  if (b.dataset.acc === 'girar') { commit(() => { delete c.salidaAng; c.giro = ((Number(c.giro) || 0) + 1) % 4; if (!c.giro) delete c.giro; }); aviso('Orientación: ' + GIROS_TXT[(Number(c.giro) || 0) % 4], null, 1500); }
+  if (b.dataset.acc === 'girar') { commit(() => { delete c.salidaAng; if (PIEZAS_SALIDA.includes(c.type)) c.sinSalidaAuto = true; c.giro = ((Number(c.giro) || 0) + 1) % 4; if (!c.giro) delete c.giro; }); aviso('Orientación: ' + GIROS_TXT[(Number(c.giro) || 0) % 4], null, 1500); }
   if (b.dataset.acc === 'hacerNiple') {
     const n = r3(Number(c.length) || 0);
     commit(() => { c.directo = true; c.niple = n; c.lengthManual = false; delete c.sinCota; });
@@ -4736,6 +4811,7 @@ const PISTAS = {
   cotaAng: 'Cota de ángulo: toque el punto donde se unen dos tramos',
   cota_cadena: 'Cota en cadena: toque el primer punto; luego cada punto siguiente (el último otra vez para terminar)',
   pan: 'Mover: arrastre la hoja · pellizque para zoom',
+  alargar: 'Alargar/Acortar: toque el tubo cerca del extremo que quiere mover',
   conjunto: 'Mover todo: arrastre el isométrico completo; las conexiones, cotas y juntas no cambian',
   select: 'Tocar: seleccione un componente para editarlo',
   pipe: 'Tubería: arrastre, o toque inicio y toque cada punto'
@@ -4744,6 +4820,7 @@ const pistaTuberia = () => estado.trazo.modo === 'iso' ? PISTAS.pipe : `Tubería
 function setActiveTool(t) {
   if (trazo) terminarTrazo();
   if (cadena) terminarCadena();
+  if (alargarSel) { alargarSel = null; limpiarGuia(); }
   cotaInicio = null;
   herramienta = t;
   document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('activa', b.dataset.tool === t));
@@ -4802,6 +4879,7 @@ svg.addEventListener('pointerdown', e => {
   const pt = puntoSVG(e), R = radioCaptura(e);
   if (herramienta === 'pan' || e.button === 1) { arrastreHoja = { x: e.clientX, y: e.clientY }; svg.style.cursor = 'grabbing'; return; }
   if (herramienta === 'conjunto') { conjuntoArr = { p0: pt, dp: 0, dq: 0 }; return; }
+  if (herramienta === 'alargar') { clicAlargar(pt, R); return; }
   if (herramienta === 'select') {
     /* piezas bajo el dedo: si ya hay una seleccionada aquí, un nuevo toque pasa a la siguiente (codo → tramo corto…) */
     const ids = [...new Set(document.elementsFromPoint(e.clientX, e.clientY).map(el => el.closest && el.closest('#iso-svg [data-id]')).filter(Boolean).map(g => g.dataset.id))];
@@ -4939,7 +5017,7 @@ document.addEventListener('keydown', e => {
   else if (mod && k === 'p') { e.preventDefault(); imprimirA3(); }
   else if (mod) return;
   else if (k === 'delete' || k === 'backspace') { e.preventDefault(); deleteSelected(); }
-  else if (k === 'escape') { if (cadena) terminarCadena(); else if (trazo) terminarTrazo(); else seleccionar(null); }
+  else if (k === 'escape') { if (alargarSel) { alargarSel = null; limpiarGuia(); actualizarBarraEstado(); } else if (cadena) terminarCadena(); else if (trazo) terminarTrazo(); else seleccionar(null); }
   else if (k === 'r') cycleSymbolRotation();
   else if (k === 'a') ciclarModoTrazo();
   else if (k === 'p') ciclarPlano();
@@ -5327,7 +5405,7 @@ function construirInterfaz() {
   sprite.innerHTML = Object.entries(ICONOS).map(([k, v]) => `<symbol id="i-${k}" viewBox="0 0 24 24">${v}</symbol>`).join('');
   document.body.prepend(sprite);
   document.querySelectorAll('svg[data-ico]').forEach(s => { s.setAttribute('viewBox', '0 0 24 24'); s.innerHTML = `<use href="#i-${s.dataset.ico}"/>`; });
-  $('herr-control').innerHTML = botonHerr('pan', 'Mover', 'move', true) + botonHerr('select', 'Tocar', 'pointer', true) + botonHerr('pipe', 'Tubería', 'pipe', true) + botonHerr('cota', 'Cota', 'ruler', true) + botonHerr('cota_cadena', 'Cota cadena', 'ruler', true) + botonHerr('conjunto', 'Mover todo', 'move', true);
+  $('herr-control').innerHTML = botonHerr('pan', 'Mover', 'move', true) + botonHerr('select', 'Tocar', 'pointer', true) + botonHerr('pipe', 'Tubería', 'pipe', true) + botonHerr('cota', 'Cota', 'ruler', true) + botonHerr('cota_cadena', 'Cota cadena', 'ruler', true) + botonHerr('alargar', 'Alargar / Acortar', 'pipe', true) + botonHerr('conjunto', 'Mover todo', 'move', true);
   $('buscar-sim').addEventListener('input', construirCatalogo);
   $('catalogo').addEventListener('toggle', e => { const g = e.target.dataset && e.target.dataset.grupo; if (!g || $('buscar-sim').value) return; e.target.open ? gruposAbiertos.add(g) : gruposAbiertos.delete(g); }, true);
   $('spec-nps').innerHTML = NPS_LISTA.map(n => `<option value="${esc(n)}">Ø ${esc(n)}</option>`).join('');
