@@ -794,8 +794,8 @@ const UNIDADES = ['ML', 'm', 'UND', 'GLB', 'KG', 'JGO'];
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v60';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-03T17:00';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v61';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-04T17:00';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -1744,11 +1744,56 @@ function guardarLocal() {
     guardarLineaBD();
   }, 250);
 }
+/* ---------- Conflictos entre equipos ----------
+   baseAbierta = fecha de la versión que este equipo tenía de la línea abierta (la de la nube al abrirla, o su
+   último guardado subido). Si al subir la nube tiene una versión más nueva hecha en otro equipo, no se pisa:
+   se pregunta qué hacer (traer la de la nube, guardar la mía como copia, o guardar la mía encima). */
+let baseAbierta = null;
+const conflictoAbierto = new Set();
+async function fijarBaseAbierta() {
+  try { const L = estado.lineaId ? (await todasLineas()).find(x => x.id === estado.lineaId) : null; baseAbierta = L ? L.actualizado || null : null; } catch (_) { baseAbierta = null; }
+}
+function fechaCorta(iso) { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('es-CO', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); }
+async function traerDeNube(id, r) {
+  let datos; try { datos = JSON.parse(r.datos); } catch (_) { aviso('La versión de la nube está dañada', 'error'); return; }
+  let bom = null, numJ = null; try { bom = r.bom ? JSON.parse(r.bom) : null; numJ = r.numJ ? JSON.parse(r.numJ) : null; } catch (_) { }
+  await bdOp('lineas', 'readwrite', st => st.put({ id, obra: r.obra, linea: r.linea, datos, bom, numJ, actualizado: r.actualizado, por: r.porNombre || r.por }));
+  if (estado.lineaId === id) { aplicarProyecto(datos); estado.lineaId = id; baseAbierta = r.actualizado; try { localStorage.setItem(CLAVE_LOCAL, JSON.stringify(estado)); } catch (_) { } prepararLineaAbierta(); }
+  await refrescarCacheLineas(); renderLienzo();
+}
+function resolverConflicto(L, r) {
+  if (conflictoAbierto.has(L.id)) return; conflictoAbierto.add(L.id);
+  const quien = r.porNombre || r.por || 'otro equipo';
+  abrirModal({
+    titulo: 'Esta línea cambió en otro equipo',
+    html: `<p>La línea <b>${esc(L.linea || '(sin número)')}</b> de <b>${esc(L.obra)}</b> fue modificada por <b>${esc(quien)}</b> el ${esc(fechaCorta(r.actualizado))}, después de que usted la abrió en este equipo.</p>
+      <p>Si guarda su versión encima, se pierden esos cambios. ¿Qué hago?</p>
+      <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">
+        <button type="button" class="btn ancho verde" id="cf-nube">Traer la versión de la nube (descartar mis cambios)</button>
+        <button type="button" class="btn ancho" id="cf-copia">Guardar la mía como copia y traer la de la nube</button>
+        <button type="button" class="btn ancho peligro" id="cf-encima">Guardar la mía encima (se pierden los cambios del otro equipo)</button></div>`,
+    okTxt: 'Decidir después', sinCancelar: true,
+    alAbrir: () => {
+      const fin = () => { conflictoAbierto.delete(L.id); cerrarModal(); };
+      $('cf-nube').onclick = async () => { fin(); await traerDeNube(L.id, r); aviso('Se trajo la versión de la nube', 'ok', 2500); };
+      $('cf-copia').onclick = async () => {
+        fin();
+        const nuevo = nuevoId(), datos = JSON.parse(JSON.stringify(L.datos)); datos.lineaId = nuevo; datos.cabecera.linea = (datos.cabecera.linea || 'LÍNEA') + ' (mi versión)';
+        const C = { id: nuevo, obra: L.obra, linea: datos.cabecera.linea, datos, bom: L.bom, numJ: L.numJ, actualizado: new Date().toISOString(), por: L.por };
+        await ponerLinea(C); subirLineaNube(C); await traerDeNube(L.id, r);
+        aviso(`Su versión quedó como «${C.linea}»; la línea abierta es la de la nube`, 'ok', 4500);
+      };
+      $('cf-encima').onclick = () => { fin(); if (estado.lineaId === L.id) baseAbierta = r.actualizado; subirLineaNube({ ...L, base: r.actualizado }); };
+    },
+    alAceptar: () => { conflictoAbierto.delete(L.id); }
+  });
+}
 function cargarLocal() {
   try {
     const o = JSON.parse(localStorage.getItem(CLAVE_LOCAL) || 'null');
     if (o && Array.isArray(o.components)) aplicarProyecto(o);
   } catch (e) { /* borrador dañado: se ignora */ }
+  fijarBaseAbierta();
 }
 function aplicarProyecto(o) {
   Object.assign(estado.cabecera, o.cabecera || {});
@@ -3633,7 +3678,7 @@ async function guardarLineaBD(forzar) {
   if (enIntercambio) return;
   if (!estado.lineaId) { if (!forzar && !estado.components.length) return; estado.lineaId = nuevoId(); try { localStorage.setItem(CLAVE_LOCAL, JSON.stringify(estado)); } catch (_) {} }
   for (const c of estado.components) if (c.type === 'cont' && c.destino) { const d = cacheLineas.find(x => x.id === c.destino); if (d) c.destinoTxt = d.linea; }   // nombre vigente para otros equipos
-  const cab = estado.cabecera, L = { id: estado.lineaId, obra: (cab.proyecto || '').trim() || 'SIN OBRA', linea: (cab.linea || '').trim(), datos: JSON.parse(JSON.stringify(estado)), bom: bomResumen(), numJ: numJuntas(), actualizado: new Date().toISOString(), por: nube.perfil ? nube.perfil.nombre : '' };
+  const cab = estado.cabecera, L = { id: estado.lineaId, obra: (cab.proyecto || '').trim() || 'SIN OBRA', linea: (cab.linea || '').trim(), datos: JSON.parse(JSON.stringify(estado)), bom: bomResumen(), numJ: numJuntas(), actualizado: new Date().toISOString(), por: nube.perfil ? nube.perfil.nombre : '', base: baseAbierta };
   try { await ponerLinea(L); } catch (_) { /* sin base local: la línea sigue guardada en localStorage */ }
   subirLineaNube(L);
 }
@@ -3961,7 +4006,7 @@ function prepararLineaAbierta() {
 }
 async function abrirLineaGuardada(L) {
   await guardarLineaBD(); await refrescarCacheLineas();
-  aplicarProyecto(L.datos); estado.lineaId = L.id; prepararLineaAbierta();
+  aplicarProyecto(L.datos); estado.lineaId = L.id; baseAbierta = L.actualizado || null; prepararLineaAbierta();
   aviso(`Abierta: ${L.obra} · ${L.linea || '(sin número)'}`, 'ok');
 }
 /* línea vacía en la misma obra: conserva cliente, proyecto y datos de calidad */
@@ -3969,7 +4014,7 @@ async function nuevaLinea() {
   await guardarLineaBD();
   const cab = estado.cabecera;
   estado.cabecera = { ...cab, linea: '', consecutivo: '', fecha: hoyISO(), notas: '' };
-  estado.components = []; estado.consumibles = []; estado.ajustes = {}; estado.lineaId = nuevoId();
+  estado.components = []; estado.consumibles = []; estado.ajustes = {}; estado.lineaId = nuevoId(); baseAbierta = null;
   prepararLineaAbierta(); await guardarLineaBD(true);
   aviso('Línea nueva: escriba el número de línea en el rótulo', 'ok', 3500);
 }
@@ -4361,7 +4406,10 @@ function subirLineaNube(L) {
     /* si el administrador ya borró la línea en la nube, no se revive: se cierra en este equipo (salvo al restaurarla a propósito) */
     (L.restaurar ? Promise.resolve(null) : ref.get().catch(() => null)).then(d => {
       if (d && d.exists && d.data().borrada) { cerrarLineaBorrada(L.id, L.linea); return; }
-      return ref.set(datosLineaNube(L)).then(() => respaldoSupabase([L.id]));
+      if (conflictoAbierto.has(L.id)) return;
+      const rem = d && d.exists ? d.data() : null;
+      if (rem && !L.restaurar && L.base && rem.actualizado && rem.actualizado > L.base && rem.actualizado !== L.actualizado) { resolverConflicto(L, rem); return; }
+      return ref.set(datosLineaNube(L)).then(() => { if (estado.lineaId === L.id) baseAbierta = L.actualizado; respaldoSupabase([L.id]); });
     }).catch(e => aviso('No se pudo subir la línea a la nube: ' + (e.code || e.message), 'error', 4000));
   }, 1500));
 }
