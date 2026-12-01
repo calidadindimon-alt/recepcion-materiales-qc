@@ -685,6 +685,7 @@ const TIPOS = {
   flow:          { grupo: 'anot', cat: 'ANOTACIÓN', mat: 'anot', modo: 'linea', orden: 90, nombre: 'FLECHA DE DIRECCIÓN DE FLUJO', corto: 'Flecha de flujo', noBOM: true },
   slope:         { grupo: 'anot', cat: 'ANOTACIÓN', mat: 'anot', modo: 'linea', orden: 91, nombre: 'PENDIENTE DEL TRAMO', corto: 'Pendiente', noBOM: true, propiedad: true },
   cota:          { grupo: 'anot', cat: 'ANOTACIÓN', mat: 'anot', modo: 'cota', orden: 92, nombre: 'COTA ENTRE DOS PUNTOS', corto: 'Cota', noBOM: true },
+  cota_cadena:   { grupo: 'anot', cat: 'ANOTACIÓN', mat: 'anot', modo: 'cadena', orden: 92.5, nombre: 'COTA EN CADENA (VARIOS PUNTOS) CON COTA TOTAL', corto: 'Cota en cadena', noBOM: true },
   cont:          { grupo: 'anot', cat: 'ANOTACIÓN', mat: 'anot', modo: 'continua', orden: 93, off: 30, nombre: 'CONTINUACIÓN / CONEXIÓN CON OTRA LÍNEA', corto: 'Continúa en otra línea', noBOM: true }
 };
 /* Catálogo de fabricante: series Danfoss (válvulas, reguladores, filtros e instrumentos).
@@ -783,8 +784,8 @@ const UNIDADES = ['ML', 'm', 'UND', 'GLB', 'KG', 'JGO'];
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v52';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-11-30T22:00';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v53';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-01T16:00';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -1052,6 +1053,7 @@ const SIM = {
   cont: '<path d="M-14 0H-2" class="s" style="stroke-width:2.4"/><path d="M-2 0H9" class="s" style="stroke-dasharray:3 2;stroke-width:1.2"/><path d="M9 -7Q14 0 9 7" class="s" style="stroke-width:1.2"/>',
   flow: '<path d="M-13 0H2" class="s" style="stroke-width:2"/><polygon points="12,0 0,-6 0,6" class="sn"/>',
   cota: '<path d="M-13 -9V5M13 -9V5M-13 0H13" class="s" style="stroke-width:1.2"/><polygon points="-13,0 -7,-2.5 -7,2.5" class="sn"/><polygon points="13,0 7,-2.5 7,2.5" class="sn"/>',
+  cota_cadena: '<path d="M-14 -12V6M0 -12V2M14 -12V6M-14 -3H14M-14 4H14" class="s" style="stroke-width:1.1"/><path d="M-12 -3L-9 -5M-2 -3L-5 -5M2 -3L5 -5M12 -3L9 -5M-12 4L-9 2M12 4L9 2" class="s" style="stroke-width:1"/>',
   slope: '<polygon points="-12,4 12,4 12,-6" class="sb"/><text x="3" y="2.5" font-size="7" font-weight="800" text-anchor="middle">%</text>',
   sup_spring: '<path d="M-5 -4H5M0 -4V-7L-4 -9L4 -11L-4 -13L4 -15L0 -17V-20M-6 -20H6" class="s" style="stroke-width:1.2"/>'
 };
@@ -1653,6 +1655,11 @@ function dibujarFantasma(pt, R) {
   actualizarHUD(angTxt, r.pasos, r.iman);
 }
 function previsualizarSimbolo(pt, R) {
+  if (herramienta === 'cota_cadena') {
+    const P = puntoCota(pt, R), s = aPantalla(P);
+    if (cadena) { pintarCadena(s); $('capa-guia').insertAdjacentHTML('beforeend', indicadorSnap(P, false)); } else $('capa-guia').innerHTML = indicadorSnap(P, true);
+    return;
+  }
   const pos = posicionSimbolo(herramienta, pt, R);
   $('capa-guia').innerHTML = indicadorSnap(pos.P, pos.iman);
   actualizarHUD(pos.rot, 0, pos.iman);
@@ -1898,6 +1905,39 @@ function puntoCota(pt, R) {
   const tb = tuberiaCercana(pt, R); if (tb) return tb.P;
   return nodoMasCercano(pt.x, pt.y);
 }
+/* cota en cadena: cada toque agrega un punto y una cota desde el anterior; tocar otra vez el último punto
+   (o cambiar de herramienta, o Esc) termina. Si todos los puntos están en línea recta se agrega la cota total. */
+let cadena = null;
+function colocarCadena(pt, R) {
+  const P = puntoCota(pt, R);
+  if (!cadena) { cadena = { pts: [P], ids: [], lado: 1 }; pintarCadena(); $('pista').textContent = 'Cota en cadena: toque el siguiente punto'; return; }
+  const ult = cadena.pts[cadena.pts.length - 1];
+  if (igual(ult, P)) { terminarCadena(); return; }
+  const c = { id: nuevoId(), category: TIPOS.cota.cat, type: 'cota', nps: '', schedule: '', length: 0, lengthManual: false, coords: [ult, P], rotation: 0, lado: cadena.lado, cadena: true };
+  commit(() => estado.components.push(c));
+  cadena.pts.push(P); cadena.ids.push(c.id); pintarCadena();
+  $('pista').textContent = `Cota en cadena: ${cadena.ids.length} cota${cadena.ids.length > 1 ? 's' : ''} · toque el siguiente punto, o el último otra vez para terminar`;
+}
+function pintarCadena(extra) {
+  if (!cadena) return;
+  const ult = aPantalla(cadena.pts[cadena.pts.length - 1]);
+  $('capa-guia').innerHTML = cadena.pts.map(P => indicadorSnap(P, true)).join('')
+    + (extra ? `<line x1="${ult.x}" y1="${ult.y}" x2="${extra.x}" y2="${extra.y}" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="5 4" pointer-events="none"/>` : '');
+}
+function terminarCadena() {
+  if (!cadena) return;
+  const C = cadena; cadena = null; limpiarGuia(); actualizarBarraEstado();
+  if (C.ids.length < 2) { if (C.ids.length) aviso('Cota colocada', 'ok', 1500); return; }
+  /* total solo si la cadena es un tramo recto: todos los puntos sobre la recta del primero al último y en orden */
+  const a = aPantalla(C.pts[0]), b = aPantalla(C.pts[C.pts.length - 1]), L = Math.hypot(b.x - a.x, b.y - a.y);
+  const sobreRecta = P => { const q = aPantalla(P); return Math.abs((q.x - a.x) * (b.y - a.y) - (q.y - a.y) * (b.x - a.x)) / L < 2; };
+  const avanza = (P, i) => { if (!i) return true; const q = aPantalla(P), r = aPantalla(C.pts[i - 1]); return (q.x - r.x) * (b.x - a.x) + (q.y - r.y) * (b.y - a.y) > 0; };
+  const recta = L > 1 && C.pts.every(sobreRecta) && C.pts.every(avanza);
+  if (!recta) { aviso(`${C.ids.length} cotas en cadena: la cadena cambia de dirección, no se agrega cota total`, 'ok', 3500); return; }
+  const tot = { id: nuevoId(), category: TIPOS.cota.cat, type: 'cota', nps: '', schedule: '', length: 0, lengthManual: false, coords: [C.pts[0], C.pts[C.pts.length - 1]], rotation: 0, lado: C.lado, total: C.ids.slice() };
+  commit(() => estado.components.push(tot));
+  aviso(`${C.ids.length} cotas en cadena + cota total de ${fmtLong(valorCota(tot))}`, 'ok', 3500);
+}
 function colocarCota(pt, R) {
   const P = puntoCota(pt, R);
   if (!cotaInicio) { cotaInicio = P; $('capa-guia').innerHTML = indicadorSnap(P, true); $('pista').textContent = 'Cota: toque el segundo punto'; return; }
@@ -1934,6 +1974,10 @@ function panelUbicacion(c) {
 /* medida de la cota: lo que cubre de tubos en la misma dirección se mide con su largo real; el resto, por la grilla */
 function valorCota(c) {
   if (c.valor != null && c.valor !== '') return Number(c.valor) || 0;
+  if (Array.isArray(c.total)) {   /* cota total de una cadena: suma de sus cotas parciales (incluye las escritas a mano) */
+    const partes = c.total.map(id => estado.components.find(o => o.id === id && o.type === 'cota')).filter(Boolean);
+    if (partes.length) return r3(partes.reduce((t, o) => t + valorCota(o), 0));
+  }
   const a = aPantalla(c.coords[0]), b = aPantalla(c.coords[1]), L = Math.hypot(b.x - a.x, b.y - a.y); if (!L) return 0;
   const u = { x: (b.x - a.x) / L, y: (b.y - a.y) / L }, fuera = s => Math.abs((s.x - a.x) * u.y - (s.y - a.y) * u.x), sobre = s => (s.x - a.x) * u.x + (s.y - a.y) * u.y;
   let real = 0, cubierto = 0;
@@ -1949,7 +1993,7 @@ function valorCota(c) {
 }
 function dibujoCota(c, sel) {
   const a = aPantalla(c.coords[0]), b = aPantalla(c.coords[1]), L = Math.hypot(b.x - a.x, b.y - a.y) || 1, u = { x: (b.x - a.x) / L, y: (b.y - a.y) / L };
-  const s = c.lado === -1 ? -1 : 1, n = { x: -u.y * s, y: u.x * s }, d = 24, f = v => v.toFixed(1);
+  const s = c.lado === -1 ? -1 : 1, n = { x: -u.y * s, y: u.x * s }, d = Array.isArray(c.total) ? 48 : 24, f = v => v.toFixed(1);
   const A = { x: a.x + n.x * d, y: a.y + n.y * d }, B = { x: b.x + n.x * d, y: b.y + n.y * d };
   const flecha = (P, k) => `<polygon points="${f(P.x)},${f(P.y)} ${f(P.x - k * u.x * 7 + n.x * 2.4)},${f(P.y - k * u.y * 7 + n.y * 2.4)} ${f(P.x - k * u.x * 7 - n.x * 2.4)},${f(P.y - k * u.y * 7 - n.y * 2.4)}" fill="#0f172a"/>`;
   let ang = Math.atan2(u.y, u.x) * 180 / Math.PI; if (ang > 90) ang -= 180; if (ang < -90) ang += 180;
@@ -2024,6 +2068,7 @@ function alcanceSimbolo(tipo, rot, ang) {
 }
 function colocarSimbolo(tipo, pt, R) {
   if (TIPOS[tipo].modo === 'cota') { colocarCota(pt, R); return; }
+  if (TIPOS[tipo].modo === 'cadena') { colocarCadena(pt, R); return; }
   const Tx = TIPOS[tipo];
   let contraBrida = false;
   if (['linea', 'extremo', 'nodo'].includes(Tx.modo) && !Tx.noBOM && !Tx.propiedad && !(Tx.modo === 'nodo' && (puertoCercano(pt, R) || tuberiaCercana(pt, R)))) {
@@ -4157,7 +4202,7 @@ function renderPanelSeleccion() {
       <label>Medida (${txtUnidad()})${manual ? ' · manual' : ' · calculada'}</label>
       <input data-p="valorCota" type="number" step="any" min="0" inputmode="decimal" value="${aUnidad(valorCota(c))}">
       ${manual ? `<button class="btn" style="width:100%;margin-top:5px" data-acc="cotaAuto">Volver a la medida calculada</button>` : ''}
-      <div style="font-size:11px;color:var(--s400);margin-top:4px">Se calcula con el largo real de los tubos que cubre; escriba la medida si es otra (queda con *).</div>
+      <div style="font-size:11px;color:var(--s400);margin-top:4px">${Array.isArray(c.total) ? `Cota total: es la suma de ${c.total.filter(id => estado.components.some(o => o.id === id)).length} cotas parciales de la cadena (si corrige una parcial, el total cambia solo).` : 'Se calcula con el largo real de los tubos que cubre; escriba la medida si es otra (queda con *).'}</div>
       <div class="acc"><button class="btn" data-acc="ladoCota"><svg class="ico" viewBox="0 0 24 24"><use href="#i-rotate"/></svg>Cambiar de lado</button>
         <button class="btn peligro" data-acc="borrar"><svg class="ico" viewBox="0 0 24 24"><use href="#i-trash"/></svg>Borrar</button></div>`;
     p.hidden = false; return;
@@ -4349,6 +4394,7 @@ const GIROS_TXT = ['hacia arriba', 'hacia abajo', 'hacia un lado', 'hacia el otr
 /* ---------- 13. Herramientas y eventos de puntero (ratón, dedo, lápiz) ---------- */
 const PISTAS = {
   cota: 'Cota: toque el primer punto (pieza, extremo de tubo o punto del tubo)',
+  cota_cadena: 'Cota en cadena: toque el primer punto; luego cada punto siguiente (el último otra vez para terminar)',
   pan: 'Mover: arrastre la hoja · pellizque para zoom',
   conjunto: 'Mover todo: arrastre el isométrico completo; las conexiones, cotas y juntas no cambian',
   select: 'Tocar: seleccione un componente para editarlo',
@@ -4357,6 +4403,7 @@ const PISTAS = {
 const pistaTuberia = () => estado.trazo.modo === 'iso' ? PISTAS.pipe : `Tubería libre (${PLANOS[estado.trazo.plano].corto}, cada ${estado.trazo.modo}°)`;
 function setActiveTool(t) {
   if (trazo) terminarTrazo();
+  if (cadena) terminarCadena();
   cotaInicio = null;
   herramienta = t;
   document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('activa', b.dataset.tool === t));
@@ -4552,7 +4599,7 @@ document.addEventListener('keydown', e => {
   else if (mod && k === 'p') { e.preventDefault(); imprimirA3(); }
   else if (mod) return;
   else if (k === 'delete' || k === 'backspace') { e.preventDefault(); deleteSelected(); }
-  else if (k === 'escape') { if (trazo) terminarTrazo(); else seleccionar(null); }
+  else if (k === 'escape') { if (cadena) terminarCadena(); else if (trazo) terminarTrazo(); else seleccionar(null); }
   else if (k === 'r') cycleSymbolRotation();
   else if (k === 'a') ciclarModoTrazo();
   else if (k === 'p') ciclarPlano();
@@ -4931,7 +4978,7 @@ function construirInterfaz() {
   sprite.innerHTML = Object.entries(ICONOS).map(([k, v]) => `<symbol id="i-${k}" viewBox="0 0 24 24">${v}</symbol>`).join('');
   document.body.prepend(sprite);
   document.querySelectorAll('svg[data-ico]').forEach(s => { s.setAttribute('viewBox', '0 0 24 24'); s.innerHTML = `<use href="#i-${s.dataset.ico}"/>`; });
-  $('herr-control').innerHTML = botonHerr('pan', 'Mover', 'move', true) + botonHerr('select', 'Tocar', 'pointer', true) + botonHerr('pipe', 'Tubería', 'pipe', true) + botonHerr('cota', 'Cota', 'ruler', true) + botonHerr('conjunto', 'Mover todo', 'move', true);
+  $('herr-control').innerHTML = botonHerr('pan', 'Mover', 'move', true) + botonHerr('select', 'Tocar', 'pointer', true) + botonHerr('pipe', 'Tubería', 'pipe', true) + botonHerr('cota', 'Cota', 'ruler', true) + botonHerr('cota_cadena', 'Cota cadena', 'ruler', true) + botonHerr('conjunto', 'Mover todo', 'move', true);
   $('buscar-sim').addEventListener('input', construirCatalogo);
   $('catalogo').addEventListener('toggle', e => { const g = e.target.dataset && e.target.dataset.grupo; if (!g || $('buscar-sim').value) return; e.target.open ? gruposAbiertos.add(g) : gruposAbiertos.delete(g); }, true);
   $('spec-nps').innerHTML = NPS_LISTA.map(n => `<option value="${esc(n)}">Ø ${esc(n)}</option>`).join('');
