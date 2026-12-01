@@ -794,8 +794,8 @@ const UNIDADES = ['ML', 'm', 'UND', 'GLB', 'KG', 'JGO'];
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v59';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-03T14:00';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v60';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-03T17:00';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -2526,7 +2526,8 @@ function descripcionBase(c) {
     case 'equipo': return `${T.nombre}${c.tag ? ' — TAG ' + c.tag : ''}, CONEXIÓN ${med}`;
     default: {
       if (c.junta === 'SW') return `JUNTA SOLDADA SOCKET WELD (FILETE) ${med} — INSPECCIÓN END (VT/PT)`;
-      if (c.junta === 'FILETE') return `JUNTA SOLDADA DE FILETE (BRIDA SLIP-ON) ${med} — INSPECCIÓN END (VT/PT)`;
+      if (c.junta === 'FILETE') return `JUNTA SOLDADA DE FILETE (${c.detalle === 'injerto' ? 'INJERTO DE MEDIA COPLA EN TUBO PRINCIPAL' : 'BRIDA SLIP-ON'}) ${med} — INSPECCIÓN END (VT/PT)`;
+      if (c.detalle === 'injerto') return `JUNTA SOLDADA A TOPE (INJERTO DE OLET EN TUBO PRINCIPAL) ${med} — INSPECCIÓN END (VT/PT)`;
       const j = sp.junta || 'BW';
       return `${TIPO_JUNTA[j] || TIPO_JUNTA.BW} ${med}${j === 'BW' ? ` ${sp.sch} — INSPECCIÓN END (VT/PT)` : ''}`;
     }
@@ -2641,7 +2642,7 @@ function generarJuntas() {
   const nuevas = [], omitidas = new Set();
   /* tipo de junta según la pieza: a tope, socket weld (filete) o filete de brida slip-on */
   const tipoJunta = o => o.type === 'flange_so' ? 'FILETE' : o.type === 'pipe' ? 'BW' : tipoUnion(o) === 'SW' ? 'SW' : 'BW';
-  const agregar = (scr, origen, nps) => {
+  const agregar = (scr, origen, nps, junta, detalle) => {
     if (!esBW(origen)) { omitidas.add(SPECS[origen.schedule]?.corto || origen.schedule); return; }
     if (TIPOS[origen.type]?.union === 'ROSCA' || (HANSEN_L[origen.type] && tipoUnion(origen) === 'ROSCA')) { omitidas.add('accesorios roscados'); return; }
     /* entre dos piezas pegadas (tramo accesorio con accesorio) hay una sola junta */
@@ -2649,7 +2650,7 @@ function generarJuntas() {
       return t > 0.02 && t < 0.98 && Math.hypot(a.x + t * dx - q.x, a.y + t * dy - q.y) < 2; };
     const seg = tuberias().find(p => p.directo && !nipleDe(p) && enSeg(scr, p)), todas = [...existentes, ...nuevas.map(n => n.s)];
     if (seg ? todas.some(q => enSeg(q, seg)) : todas.some(q => Math.hypot(q.x - scr.x, q.y - scr.y) < 7)) return;
-    nuevas.push({ s: scr, origen, nps: nps || origen.nps, junta: tipoJunta(origen) });
+    nuevas.push({ s: scr, origen, nps: nps || origen.nps, junta: junta || tipoJunta(origen), ...(detalle ? { detalle } : {}) });
   };
   const nodosConAccesorio = new Set();
   for (const c of estado.components) {
@@ -2659,6 +2660,14 @@ function generarJuntas() {
       nodosConAccesorio.add(c.coords[0].join(','));
       /* en la tee reductora el tercer brazo (ramal) lleva el diámetro menor */
       brazosAccesorio(c).brazos.forEach((a, i) => { const u = unitAng(a); agregar({ x: P.x + u.x * 0.42 * PASO_PX, y: P.y + u.y * 0.42 * PASO_PX }, c, i === 2 && c.npsRed ? c.npsRed : c.nps); });
+      continue;
+    }
+    /* media copla / sockolet / threadolet: injerto en el tubo principal (filete en la copla, a tope en el olet)
+       y el tubo del ramal dentro de la pieza (socket weld; el threadolet y la rosca no llevan) */
+    if (['half_coupling', 'sockolet', 'threadolet'].includes(c.type)) {
+      const sa = salidaPieza(c), n0 = normalSimbolo(c.rotation, c.giro), u = sa != null ? unitAng(sa) : { x: -n0.x, y: -n0.y }, npsR = c.npsRed || c.nps;
+      agregar({ x: P.x + u.x * 2, y: P.y + u.y * 2 }, c, npsR, c.type === 'half_coupling' ? 'FILETE' : 'BW', 'injerto');
+      if (c.type !== 'threadolet' && tipoUnion(c) !== 'ROSCA') agregar({ x: P.x + u.x * 14, y: P.y + u.y * 14 }, c, npsR, 'SW');
       continue;
     }
     const locales = JUNTAS_LOCALES[tipo]; if (!locales) continue;
@@ -2679,7 +2688,7 @@ function generarJuntas() {
   }
   if (!nuevas.length) { aviso(omitidas.size ? `Sin juntas nuevas (uniones no soldadas: ${[...omitidas].join(', ')})` : 'No hay juntas nuevas para agregar', null, 3500); return; }
   commit(() => {
-    for (const { s, origen, nps, junta } of nuevas) estado.components.push(Object.assign(crearComponente('weld', [red6(aRed(s.x, s.y))], origen.rotation || 0), { nps, schedule: origen.schedule, junta }));
+    for (const { s, origen, nps, junta, detalle } of nuevas) estado.components.push(Object.assign(crearComponente('weld', [red6(aRed(s.x, s.y))], origen.rotation || 0), { nps, schedule: origen.schedule, junta, ...(detalle ? { detalle } : {}) }));
   });
   aviso(`Se agregaron ${nuevas.length} juntas soldadas`, 'ok', 2500);
 }
@@ -4629,7 +4638,7 @@ function renderPanelSeleccion() {
     ${panelUbicacion(c)}
     ${c.type === 'pipe' ? `<label>Pendiente</label><button class="btn" style="width:100%" data-acc="pend">${c.pendiente ? `PEND. ${c.pendiente.valor}% · baja hacia el ${c.pendiente.haciaFin === false ? 'inicio' : 'final'}` : 'Agregar pendiente'}</button>` : ''}
     ${c.type === 'weld' ? panelJunta(c) : ''}
-    ${c.type === 'weld' ? `<label>Tipo de junta</label><select data-p="junta">${[['BW', 'A tope (BW)'], ['SW', 'Socket weld (filete)'], ['FILETE', 'Filete brida slip-on']].map(([v, t]) => `<option value="${v}"${(c.junta || 'BW') === v ? ' selected' : ''}>${t}</option>`).join('')}</select>` : ''}
+    ${c.type === 'weld' ? `<label>Tipo de junta</label><select data-p="junta">${[['BW', 'A tope (BW)'], ['SW', 'Socket weld (filete)'], ['FILETE', 'Filete (brida slip-on o injerto de copla)']].map(([v, t]) => `<option value="${v}"${(c.junta || 'BW') === v ? ' selected' : ''}>${t}</option>`).join('')}</select>` : ''}
     ${T.modo === 'equipo' ? `<label>TAG del equipo</label><input data-p="tag" maxlength="24" placeholder="Ej: P-101, TK-01" value="${esc(c.tag || '')}">` : ''}
     ${c.type !== 'pipe' && c.type !== 'weld' && !TIPOS[c.type].noBOM && T.modo !== 'equipo' ? `<div style="margin-top:6px;font:600 11px var(--mono);color:var(--s300)">Unión: ${tipoUnion(c)}${holgura(c) ? ` · holgura ${fmtLong(holgura(c))} por junta` : ''}</div>` : ''}
     ${conColada(c) ? panelColada(c) : ''}
