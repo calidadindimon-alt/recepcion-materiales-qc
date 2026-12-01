@@ -275,6 +275,7 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
 }
 #iso-svg.oc-cotas #capa-cotas text.cota:not(.err), #iso-svg.oc-cotas .ann-cota{display:none}
 #iso-svg.oc-notas .ann-nota{display:none}
+#iso-svg.cota-grande text.cota{font-size:13.5px} #iso-svg.cota-chico text.cota{font-size:8.5px}
 </style>
 </head>
 <body>
@@ -339,6 +340,10 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
           <label class="fila-opc"><span>Confirmar longitud al trazar</span><input type="checkbox" id="chk-manual-len" checked></label>
           <div class="fila-opc"><span>Cotas del plano</span><select id="sel-cotas" class="sel" style="color:var(--cian)">
             <option value="ambas">Centro-centro + corte</option><option value="cc">Centro a centro</option><option value="corte">Longitud de corte</option></select></div>
+          <div class="fila-opc"><span>Estilo de cota</span><select id="sel-estilo-cota" class="sel" style="color:var(--cian)">
+            <option value="flecha">Con flechas</option><option value="barra">Con barras oblicuas</option><option value="punto">Con puntos</option></select></div>
+          <div class="fila-opc"><span>Texto de cotas</span><select id="sel-tam-cota" class="sel" style="color:var(--cian)">
+            <option value="chico">Chico</option><option value="normal">Normal</option><option value="grande">Grande</option></select></div>
           <div class="fila-opc"><span>Norte del isométrico</span><select id="sel-norte" class="sel" style="color:var(--cian)">
             <option value="0">N ↗ (estándar)</option><option value="90">N ↘ (girado 90°)</option><option value="180">N ↙ (girado 180°)</option><option value="270">N ↖ (girado 270°)</option></select></div>
           <label class="fila-opc"><span>Ocultar todas las cotas</span><input type="checkbox" id="chk-ocultar-cotas"></label>
@@ -787,8 +792,8 @@ const UNIDADES = ['ML', 'm', 'UND', 'GLB', 'KG', 'JGO'];
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v56';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-02T14:00';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v57';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-02T18:00';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -803,7 +808,9 @@ const estado = {
   apertura: 1.6,        // apertura de raíz en juntas a tope BW (mm)
   sepSW: 1.6,           // separación entre tubo y fondo del socket antes de soldar SW (mm)
   trazo: { modo: 'iso', plano: 'H' },
-  norte: 0,             // hacia dónde apunta el norte del isométrico: 0 = eje de 30° (estándar), 90, 180 o 270 (girado)  // modo: 'iso' o paso angular libre ('15' | '5' | '1'); plano del ángulo libre
+  norte: 0,
+  estiloCota: 'flecha', // remate de las cotas: 'flecha', 'barra' (oblicua) o 'punto'
+  tamCota: 'normal',    // tamaño del texto de las cotas: 'chico', 'normal' o 'grande'             // hacia dónde apunta el norte del isométrico: 0 = eje de 30° (estándar), 90, 180 o 270 (girado)  // modo: 'iso' o paso angular libre ('15' | '5' | '1'); plano del ángulo libre
   lineaId: null,        // identificador de la línea en la lista de obras del equipo
   qc: {}                // datos de calidad para QC-F-004 / QC-F-015 (WPS, PQR, lugar, reporte, contrato, equipo, TAG, firmas…)
 };
@@ -1736,6 +1743,8 @@ function aplicarProyecto(o) {
   for (const t of Object.keys(TIPOS)) if (TIPOS[t].propio) delete TIPOS[t];
   estado.catalogoPropio.forEach(registrarPropio);
   estado.norte = NORTES.includes(Number(o.norte)) ? Number(o.norte) : 0;
+  estado.estiloCota = ['flecha', 'barra', 'punto'].includes(o.estiloCota) ? o.estiloCota : 'flecha';
+  estado.tamCota = ['chico', 'normal', 'grande'].includes(o.tamCota) ? o.tamCota : 'normal';
   if (o.trazo && typeof o.trazo === 'object') estado.trazo = { modo: ['iso', '15', '5', '1'].includes(o.trazo.modo) ? o.trazo.modo : 'iso', plano: PLANOS[o.trazo.plano] ? o.trazo.plano : 'H' };
   estado.components = (o.components || []).filter(c => TIPOS[c.type] && Array.isArray(c.coords));
   estado.consumibles = Array.isArray(o.consumibles) ? o.consumibles : [];
@@ -2131,10 +2140,16 @@ function dibujoCota(c, sel) {
   const a = aPantalla(c.coords[0]), b = aPantalla(c.coords[1]), L = Math.hypot(b.x - a.x, b.y - a.y) || 1, u = { x: (b.x - a.x) / L, y: (b.y - a.y) / L };
   const s = c.lado === -1 ? -1 : 1, n = { x: -u.y * s, y: u.x * s }, d = Array.isArray(c.total) ? 48 : 24, f = v => v.toFixed(1);
   const A = { x: a.x + n.x * d, y: a.y + n.y * d }, B = { x: b.x + n.x * d, y: b.y + n.y * d };
-  const flecha = (P, k) => `<polygon points="${f(P.x)},${f(P.y)} ${f(P.x - k * u.x * 7 + n.x * 2.4)},${f(P.y - k * u.y * 7 + n.y * 2.4)} ${f(P.x - k * u.x * 7 - n.x * 2.4)},${f(P.y - k * u.y * 7 - n.y * 2.4)}" fill="#0f172a"/>`;
+  const flecha = (P, k) => estado.estiloCota === 'barra' ? `<line x1="${f(P.x - (u.x + n.x) * 4.5)}" y1="${f(P.y - (u.y + n.y) * 4.5)}" x2="${f(P.x + (u.x + n.x) * 4.5)}" y2="${f(P.y + (u.y + n.y) * 4.5)}" stroke="#0f172a" stroke-width="1.4"/>`
+    : estado.estiloCota === 'punto' ? `<circle cx="${f(P.x)}" cy="${f(P.y)}" r="2.3" fill="#0f172a"/>`
+    : `<polygon points="${f(P.x)},${f(P.y)} ${f(P.x - k * u.x * 7 + n.x * 2.4)},${f(P.y - k * u.y * 7 + n.y * 2.4)} ${f(P.x - k * u.x * 7 - n.x * 2.4)},${f(P.y - k * u.y * 7 - n.y * 2.4)}" fill="#0f172a"/>`;
   let ang = Math.atan2(u.y, u.x) * 180 / Math.PI; if (ang > 90) ang -= 180; if (ang < -90) ang += 180;
   const mal = descuadreCota(c);
-  const M = { x: (A.x + B.x) / 2 + n.x * 8, y: (A.y + B.y) / 2 + n.y * 8 }, txt = (mal ? '⚠ ' : '') + fmtLong(valorCota(c)) + (c.valor != null && c.valor !== '' ? '*' : '') + (mal ? ` ≠ ${fmtLong(mal.real)}` : '');
+  /* texto: se puede correr a lo largo (txtD) y alejar/acercar (txtN) sin mover la cota; referencia entre paréntesis; tolerancia */
+  const dN = 8 + (Number(c.txtN) || 0), dU = Number(c.txtD) || 0;
+  const M = { x: (A.x + B.x) / 2 + n.x * dN + u.x * dU, y: (A.y + B.y) / 2 + n.y * dN + u.y * dU };
+  const nucleo = fmtLong(valorCota(c)) + (c.valor != null && c.valor !== '' ? '*' : '') + (c.tol ? ' ' + c.tol : '');
+  const txt = (mal ? '⚠ ' : '') + (c.ref ? `(${nucleo})` : nucleo) + (mal ? ` ≠ ${fmtLong(mal.real)}` : '');
   return `<g class="cmp${sel}" data-id="${c.id}"><line class="hit" x1="${f(A.x)}" y1="${f(A.y)}" x2="${f(B.x)}" y2="${f(B.y)}" stroke-width="16"/>
     <g stroke="#0f172a" stroke-width="0.9"><line x1="${f(a.x + n.x * 4)}" y1="${f(a.y + n.y * 4)}" x2="${f(A.x + n.x * 4)}" y2="${f(A.y + n.y * 4)}"/>
     <line x1="${f(b.x + n.x * 4)}" y1="${f(b.y + n.y * 4)}" x2="${f(B.x + n.x * 4)}" y2="${f(B.y + n.y * 4)}"/><line x1="${f(A.x)}" y1="${f(A.y)}" x2="${f(B.x)}" y2="${f(B.y)}"/></g>
@@ -4353,6 +4368,12 @@ function renderPanelSeleccion() {
       ${manual ? `<button class="btn" style="width:100%;margin-top:5px" data-acc="cotaAuto">Volver a la medida calculada</button>` : ''}
       ${descuadreCota(c) ? `<div style="margin-top:6px;padding:7px;border:1px solid #dc2626;border-radius:8px;font-size:12px;color:#fca5a5">⚠ No cuadra: ${esc(descuadreCota(c).txt)}. Revise las cotas parciales o el largo de los tubos.</div>` : ''}
       <div style="font-size:11px;color:var(--s400);margin-top:4px">${Array.isArray(c.total) ? `Cota total: es la suma de ${c.total.filter(id => estado.components.some(o => o.id === id)).length} cotas parciales de la cadena (si corrige una parcial, el total cambia solo).` : 'Se calcula con el largo real de los tubos que cubre; escriba la medida si es otra (queda con *).'}</div>
+      <label style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:12px;color:var(--s200);margin-top:6px"><input type="checkbox" data-p="refCota" style="width:18px;height:18px"${c.ref ? ' checked' : ''}> Cota de referencia (sale entre paréntesis, solo informativa)</label>
+      <label>Tolerancia (opcional, ej. ±3)</label><input data-p="tolCota" maxlength="12" placeholder="ej. ±3" value="${esc(c.tol || '')}">
+      <label>Mover el texto de la cota</label>
+      <div style="display:flex;gap:4px"><button class="btn" data-acc="txtIzq" title="Correr a un lado">◀</button><button class="btn" data-acc="txtDer" title="Correr al otro lado">▶</button>
+        <button class="btn" data-acc="txtLejos" title="Más lejos de la línea">▲</button><button class="btn" data-acc="txtCerca" title="Más cerca de la línea">▼</button>
+        <button class="btn" data-acc="txtCentro" title="Volver al centro" style="flex:1">Centrar</button></div>
       <div class="acc"><button class="btn" data-acc="ladoCota"><svg class="ico" viewBox="0 0 24 24"><use href="#i-rotate"/></svg>Cambiar de lado</button>
         <button class="btn peligro" data-acc="borrar"><svg class="ico" viewBox="0 0 24 24"><use href="#i-trash"/></svg>Borrar</button></div>`;
     p.hidden = false; return;
@@ -4461,6 +4482,11 @@ $('panel-sel').addEventListener('change', e => {
     const v = deUnidad(parseFloat(txt)), Lr = longitudTubo(t);
     if (txt !== '' && !(v > 0 && v < Lr)) { aviso(`La distancia debe estar entre 0 y ${fmtLong(Lr)} (largo del tramo)`, 'error', 3500); renderPanelSeleccion(); return; }
     commit(() => { c.posRef = i; if (txt === '') delete c.posReal; else c.posReal = { ref: [...t.coords[i]], d: r3(v) }; });
+  } else if (k === 'refCota') {
+    commit(() => { if (e.target.checked) c.ref = true; else delete c.ref; });
+  } else if (k === 'tolCota') {
+    const t = String(e.target.value).trim().slice(0, 12);
+    commit(() => { if (t) c.tol = t; else delete c.tol; });
   } else if (k === 'valorCota') {
     const t = String(e.target.value).trim().replace(',', '.'), v = deUnidad(parseFloat(t));
     if (t !== '' && !(v > 0)) { aviso('Medida no válida', 'error'); renderPanelSeleccion(); return; }
@@ -4506,6 +4532,13 @@ $('panel-sel').addEventListener('click', e => {
   if (b.dataset.acc === 'hacerDirecto') { commit(() => { c.directo = true; c.lengthManual = false; }); aviso('Tramo accesorio con accesorio: sin tubo en el listado', 'ok', 2500); }
   if (b.dataset.acc === 'ladoCota') commit(() => { c.lado = c.lado === -1 ? 1 : -1; });
   if (b.dataset.acc === 'elevAuto') commit(() => { delete c.elev; });
+  if (['txtIzq', 'txtDer', 'txtLejos', 'txtCerca', 'txtCentro'].includes(b.dataset.acc)) commit(() => {
+    const a = b.dataset.acc;
+    if (a === 'txtCentro') { delete c.txtD; delete c.txtN; return; }
+    if (a === 'txtIzq' || a === 'txtDer') c.txtD = Math.max(-200, Math.min(200, (Number(c.txtD) || 0) + (a === 'txtDer' ? 12 : -12)));
+    else c.txtN = Math.max(-14, Math.min(80, (Number(c.txtN) || 0) + (a === 'txtLejos' ? 8 : -8)));
+    if (!c.txtD) delete c.txtD; if (!c.txtN) delete c.txtN;
+  });
   if (b.dataset.acc === 'cotaAuto') commit(() => { delete c.valor; });
   if (b.dataset.acc === 'rotar') commit(() => {
     const invertir = c.type === 'flow' || REDUCTORES_LINEA.includes(c.type);
@@ -4782,6 +4815,7 @@ function pintarCabecera() {
   $('sel-unidad').value = estado.unidad;
   $('sel-cotas').value = estado.cotas; $('chk-descontar').checked = estado.descontar;
   if ($('sel-norte')) { $('sel-norte').value = String(estado.norte || 0); pintarNorte(); etiquetasPlanos(); }
+  if ($('sel-estilo-cota')) { $('sel-estilo-cota').value = estado.estiloCota || 'flecha'; $('sel-tam-cota').value = estado.tamCota || 'normal'; aplicarTamCota(); }
   $('in-apertura').value = estado.apertura; $('in-sepsw').value = estado.sepSW;
   $('lbl-unidad-paso').textContent = txtUnidad();
   $('grid-scale').step = enMM() ? '50' : '0.05';
@@ -4835,6 +4869,9 @@ $('spec-mat').addEventListener('change', () => {
   });
 });
 $('sel-cotas').addEventListener('change', () => { estado.cotas = $('sel-cotas').value; actualizarTodo(); });
+function aplicarTamCota() { const g = $('iso-svg'); g.classList.toggle('cota-grande', estado.tamCota === 'grande'); g.classList.toggle('cota-chico', estado.tamCota === 'chico'); }
+$('sel-estilo-cota').addEventListener('change', () => { estado.estiloCota = $('sel-estilo-cota').value; actualizarTodo(); });
+$('sel-tam-cota').addEventListener('change', () => { estado.tamCota = $('sel-tam-cota').value; aplicarTamCota(); actualizarTodo(); });
 $('sel-norte').addEventListener('change', () => {
   estado.norte = Number($('sel-norte').value) || 0; pintarNorte(); etiquetasPlanos(); sincronizarTrazo(); actualizarTodo();
   aviso('Norte del isométrico girado: el dibujo no cambia, solo las direcciones (N, E, S, O) y los rumbos', 'ok', 3500);
