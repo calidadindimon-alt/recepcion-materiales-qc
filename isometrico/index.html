@@ -1078,8 +1078,9 @@ function normalSimbolo(ang, giro) {
   const ops = esVertical(ang) ? [h1, { x: -h1.x, y: -h1.y }, h2, { x: -h2.x, y: -h2.y }] : [{ x: 0, y: 1 }, { x: 0, y: -1 }, lado, { x: -lado.x, y: -lado.y }];
   return ops[g];
 }
-function matrizSimbolo(ang, s, giro) {
-  const e = unitAng(ang), n = normalSimbolo(ang, giro);
+function matrizSimbolo(ang, s, giro, salida) {
+  /* salida: dirección exacta (en pantalla) de la salida de una media copla u olet hacia su ramal; el símbolo crece hacia −n */
+  const e = unitAng(ang), n = salida != null ? (u => ({ x: -u.x, y: -u.y }))(unitAng(salida)) : normalSimbolo(ang, giro);
   return `matrix(${e.x.toFixed(4)},${e.y.toFixed(4)},${n.x.toFixed(4)},${n.y.toFixed(4)},${s.x.toFixed(2)},${s.y.toFixed(2)})`;
 }
 
@@ -1508,7 +1509,7 @@ function renderLienzo() {
       for (const d of [18, 24, 31]) for (const k of [2, 6, 1, 3, 5, 7, 0, 4]) { const a = k * Math.PI / 4; cand.push({ x: P.x + Math.cos(a) * d, y: P.y - Math.sin(a) * d }); }
       etiquetas.push({ texto: tag, clase: 'angl', w: 22, h: 11, rot: 0, cand, prio: 3 });
     }
-    simbolos += `<g class="cmp${sel}" data-id="${c.id}" transform="${matrizSimbolo(c.rotation, P, c.giro)}">
+    simbolos += `<g class="cmp${sel}" data-id="${c.id}" transform="${matrizSimbolo(c.rotation, P, c.giro, c.salidaAng)}">
       <rect class="hit" x="-14" y="-16" width="28" height="28"/>${SIM[dib] || SIM.coupling}</g>`;
   }
   etiquetas.sort((a, b) => a.prio - b.prio);
@@ -1785,7 +1786,7 @@ function girarRamal(t, rumbo) {
       if (!['half_coupling', 'weldolet', 'sockolet', 'threadolet'].includes(o.type)) continue;
       let mejor = 0, dmax = -2;
       for (let k = 0; k < 4; k++) { const n = normalSimbolo(o.rotation, k), d = -(n.x * dir.x + n.y * dir.y); if (d > dmax) { dmax = d; mejor = k; } }   // el símbolo sale hacia −n
-      o.giro = mejor;
+      o.giro = mejor; o.salidaAng = angPantalla(A, B);   // la copla sale exactamente en la dirección del ramal
     }
   });
   aviso(`Ramal girado: rumbo ${ang}° en planta`, 'ok', 2000);
@@ -4473,7 +4474,7 @@ $('panel-sel').addEventListener('click', e => {
     c.rotation = normAng(c.rotation + 180);
     if (REDUCTORES_LINEA.includes(c.type)) aplicarReduccion(c);
   });
-  if (b.dataset.acc === 'girar') { commit(() => { c.giro = ((Number(c.giro) || 0) + 1) % 4; if (!c.giro) delete c.giro; }); aviso('Orientación: ' + GIROS_TXT[(Number(c.giro) || 0) % 4], null, 1500); }
+  if (b.dataset.acc === 'girar') { commit(() => { delete c.salidaAng; c.giro = ((Number(c.giro) || 0) + 1) % 4; if (!c.giro) delete c.giro; }); aviso('Orientación: ' + GIROS_TXT[(Number(c.giro) || 0) % 4], null, 1500); }
   if (b.dataset.acc === 'hacerNiple') {
     const n = r3(Number(c.length) || 0);
     commit(() => { c.directo = true; c.niple = n; c.lengthManual = false; delete c.sinCota; });
