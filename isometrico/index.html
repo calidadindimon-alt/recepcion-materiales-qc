@@ -692,6 +692,8 @@ const TIPOS = {
   flow:          { grupo: 'anot', cat: 'ANOTACIÓN', mat: 'anot', modo: 'linea', orden: 90, nombre: 'FLECHA DE DIRECCIÓN DE FLUJO', corto: 'Flecha de flujo', noBOM: true },
   slope:         { grupo: 'anot', cat: 'ANOTACIÓN', mat: 'anot', modo: 'linea', orden: 91, nombre: 'PENDIENTE DEL TRAMO', corto: 'Pendiente', noBOM: true, propiedad: true },
   cota:          { grupo: 'anot', cat: 'ANOTACIÓN', mat: 'anot', modo: 'cota', orden: 92, nombre: 'COTA ENTRE DOS PUNTOS', corto: 'Cota', noBOM: true },
+  coord:         { grupo: 'anot', cat: 'ANOTACIÓN', mat: 'anot', modo: 'coord', orden: 92.8, nombre: 'COORDENADAS E / N DE UN PUNTO', corto: 'Coordenadas E/N', noBOM: true },
+  cotaAng:       { grupo: 'anot', cat: 'ANOTACIÓN', mat: 'anot', modo: 'cotaAng', orden: 92.9, nombre: 'COTA DE ÁNGULO ENTRE DOS TRAMOS', corto: 'Cota de ángulo', noBOM: true },
   elev:          { grupo: 'anot', cat: 'ANOTACIÓN', mat: 'anot', modo: 'elev', orden: 92.7, nombre: 'COTA DE ELEVACIÓN (EL)', corto: 'Elevación EL', noBOM: true },
   cota_cadena:   { grupo: 'anot', cat: 'ANOTACIÓN', mat: 'anot', modo: 'cadena', orden: 92.5, nombre: 'COTA EN CADENA (VARIOS PUNTOS) CON COTA TOTAL', corto: 'Cota en cadena', noBOM: true },
   cont:          { grupo: 'anot', cat: 'ANOTACIÓN', mat: 'anot', modo: 'continua', orden: 93, off: 30, nombre: 'CONTINUACIÓN / CONEXIÓN CON OTRA LÍNEA', corto: 'Continúa en otra línea', noBOM: true }
@@ -792,8 +794,8 @@ const UNIDADES = ['ML', 'm', 'UND', 'GLB', 'KG', 'JGO'];
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v57';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-02T18:00';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v58';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-02T22:00';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -1080,6 +1082,8 @@ const SIM = {
   cont: '<path d="M-14 0H-2" class="s" style="stroke-width:2.4"/><path d="M-2 0H9" class="s" style="stroke-dasharray:3 2;stroke-width:1.2"/><path d="M9 -7Q14 0 9 7" class="s" style="stroke-width:1.2"/>',
   flow: '<path d="M-13 0H2" class="s" style="stroke-width:2"/><polygon points="12,0 0,-6 0,6" class="sn"/>',
   cota: '<path d="M-13 -9V5M13 -9V5M-13 0H13" class="s" style="stroke-width:1.2"/><polygon points="-13,0 -7,-2.5 -7,2.5" class="sn"/><polygon points="13,0 7,-2.5 7,2.5" class="sn"/>',
+  coord: '<circle r="5" class="sb"/><path d="M-9 0H9M0 -9V9" class="s" style="stroke-width:1.1"/><text x="3" y="-8" font-size="6.5" font-weight="800">E/N</text>',
+  cotaAng: '<path d="M-12 8L12 8M-12 8L6 -10" class="s" style="stroke-width:1.6"/><path d="M0 8A12 12 0 0 0 -3.5 -0.5" class="s" style="stroke-width:1.1"/><text x="3" y="3" font-size="6.5" font-weight="800">°</text>',
   elev: '<path d="M-13 6H13" class="s" style="stroke-width:1.2"/><polygon points="0,6 -6,-4 6,-4" class="sb"/><text y="-8" font-size="7" font-weight="800" text-anchor="middle">EL</text>',
   cota_cadena: '<path d="M-14 -12V6M0 -12V2M14 -12V6M-14 -3H14M-14 4H14" class="s" style="stroke-width:1.1"/><path d="M-12 -3L-9 -5M-2 -3L-5 -5M2 -3L5 -5M12 -3L9 -5M-12 4L-9 2M12 4L9 2" class="s" style="stroke-width:1"/>',
   slope: '<polygon points="-12,4 12,4 12,-6" class="sb"/><text x="3" y="2.5" font-size="7" font-weight="800" text-anchor="middle">%</text>',
@@ -1415,6 +1419,7 @@ function numeracionSoldaduras() {
 function renderLienzo() {
   let tubos = '', simbolos = '', textos = '';
   const ELEV = estado.components.some(c => c.type === 'elev') ? calcularElevaciones() : null;
+  const COORD = estado.components.some(c => c.type === 'coord') ? calcularCoordenadas() : null;
   const etiquetas = [], obst = [], numW = numeracionSoldaduras();
   const anillo = (P, r, n) => { for (let i = 0; i < n; i++) obst.push({ x: P.x + r * Math.cos(i * 2 * Math.PI / n), y: P.y + r * Math.sin(i * 2 * Math.PI / n) }); };
   /* obstáculos: trazos de tubería y símbolos */
@@ -1497,6 +1502,8 @@ function renderLienzo() {
     }
     if (c.type === 'cota') { simbolos += `<g class="ann-cota">${dibujoCota(c, sel)}</g>`; continue; }
     if (c.type === 'elev') { simbolos += `<g class="ann-cota">${dibujoElev(c, sel, ELEV)}</g>`; continue; }
+    if (c.type === 'coord') { simbolos += `<g class="ann-cota">${dibujoCoord(c, sel, COORD)}</g>`; continue; }
+    if (c.type === 'cotaAng') { simbolos += `<g class="ann-cota">${dibujoCotaAng(c, sel)}</g>`; continue; }
     const P = aPantalla(c.coords[0]), T = TIPOS[c.type], dib = T.base || c.type;
     if (T.modo === 'nodo') {
       simbolos += simboloNodo(c, P, sel);
@@ -2128,6 +2135,103 @@ function dibujoElev(c, sel, ELEV) {
     <polyline points="${f(P.x)},${f(P.y - 8)} ${f(K.x)},${f(K.y)} ${f(K.x + s * (w + 4))},${f(K.y)}" fill="none" stroke="#0f172a" stroke-width=".9"/>
     <text class="cota${v == null ? ' err' : ''}" x="${f(K.x + s * (w / 2 + 2))}" y="${f(K.y - 4)}" text-anchor="middle">${esc(txt)}</text></g>`;
 }
+/* ---------- Dirección real 3D de un tubo: componentes sobre los ejes reales de la malla (a1, a2 horizontales; Z vertical) ---------- */
+function dir3Tubo(t, desde) {
+  const [A, B] = desde && igual(desde, t.coords[1]) ? [t.coords[1], t.coords[0]] : [t.coords[0], t.coords[1]];
+  const dp = B[0] - A[0], dq = B[1] - A[1];
+  let v = null;
+  if (t.libre && PLANOS[t.libre.plano] && !dirEntre(t.coords[0], t.coords[1])) {
+    const e = enPlano(t.libre.plano, dp, dq);
+    v = t.libre.plano === 'H' ? [e.x, e.y, 0] : t.libre.plano === 'NZ' ? [e.x, 0, e.y] : [0, e.x, e.y];
+  } else {
+    /* iso: (dp, dq) = x·[1,0] + y·[0,−1] + z·[1,1]; un tramo iso va sobre un solo eje */
+    const D = dirEntre(A, B);
+    if (D) v = ({ '1,0': [1, 0, 0], '-1,0': [-1, 0, 0], '0,-1': [0, 1, 0], '0,1': [0, -1, 0], '1,1': [0, 0, 1], '-1,-1': [0, 0, -1] })[D.d.join(',')] || null;
+  }
+  if (!v) return null;
+  const n = Math.hypot(...v); return n ? v.map(x => x / n) : null;
+}
+/* ---------- Coordenadas E / N ----------
+   Una marca con E y N escritos es la referencia; las demás se calculan sumando, tubo por tubo, lo que avanza hacia el
+   norte y el este con su largo real (según el norte elegido para el isométrico). */
+function calcularCoordenadas() {
+  const k = P => P.map(v => (+v).toFixed(5)).join(','), ady = new Map(), unir = (a, b, d) => {
+    if (!ady.has(a)) ady.set(a, []); if (!ady.has(b)) ady.set(b, []); ady.get(a).push([b, d]); ady.get(b).push([a, [-d[0], -d[1]]]); };
+  const marcas = estado.components.filter(c => c.type === 'coord');
+  for (const t of tuberias()) {
+    const v = dir3Tubo(t), Lr = longitudTubo(t); let dN = 0, dE = 0;
+    if (v) { const h = Math.hypot(v[0], v[1]); if (h > 1e-9) { const b = gradoBrujula(Math.atan2(v[1], v[0]) * 180 / Math.PI) * Math.PI / 180; dN = h * Math.cos(b); dE = h * Math.sin(b); } }
+    const pts = [{ P: t.coords[0], r: 0 }, { P: t.coords[1], r: Lr }];
+    for (const m of marcas) if (!igual(m.coords[0], t.coords[0]) && !igual(m.coords[0], t.coords[1]) && sobreTubo(m.coords[0], t)) pts.push({ P: m.coords[0], r: realEnTubo(t, m.coords[0]) });
+    pts.sort((x, y) => x.r - y.r);
+    for (let i = 1; i < pts.length; i++) { const L = pts[i].r - pts[i - 1].r; unir(k(pts[i - 1].P), k(pts[i].P), [dE * L, dN * L]); }
+  }
+  const val = new Map(), cola = [];
+  for (const m of marcas) if (refCoord(m)) { const q = k(m.coords[0]); if (!val.has(q)) { val.set(q, [Number(m.e), Number(m.n)]); cola.push(q); } }
+  while (cola.length) { const a = cola.shift(); for (const [b, d] of ady.get(a) || []) if (!val.has(b)) { const v = val.get(a); val.set(b, [v[0] + d[0], v[1] + d[1]]); cola.push(b); } }
+  return { valor: c => { const v = val.get(k(c.coords[0])); return v ? v.map(r3) : null; } };
+}
+const refCoord = c => c.e != null && c.e !== '' && c.n != null && c.n !== '' && isFinite(Number(c.e)) && isFinite(Number(c.n));
+function dibujoCoord(c, sel, COORD) {
+  const P = aPantalla(c.coords[0]), s = c.lado === -1 ? -1 : 1, f = v => v.toFixed(1), K = { x: P.x + s * 18, y: P.y + 22 };
+  const ref = refCoord(c), v = ref ? [Number(c.e), Number(c.n)] : COORD ? COORD.valor(c) : null;
+  const l1 = (v ? `E ${v[0].toFixed(3)}` : 'E ?') + (ref ? ' (REF)' : ''), l2 = v ? `N ${v[1].toFixed(3)}` : 'N ?', w = Math.max(l1.length, l2.length) * 6.4 + 8;
+  const x0 = s > 0 ? K.x + 3 : K.x - 3, anc = s > 0 ? 'start' : 'end', cls = 'cota' + (v ? '' : ' err'), col = v ? '#0f172a' : '#dc2626';
+  return `<g class="cmp${sel}" data-id="${c.id}"><rect class="hit" x="${f(Math.min(P.x, K.x - (s > 0 ? 0 : w)) - 6)}" y="${f(P.y - 8)}" width="${f(w + 30)}" height="${f(K.y - P.y + 34)}"/>
+    <circle cx="${f(P.x)}" cy="${f(P.y)}" r="3.6" fill="none" stroke="${col}" stroke-width="1.2"/><path d="M${f(P.x - 6)} ${f(P.y)}H${f(P.x + 6)}M${f(P.x)} ${f(P.y - 6)}V${f(P.y + 6)}" stroke="${col}" stroke-width=".9"/>
+    <polyline points="${f(P.x)},${f(P.y)} ${f(K.x)},${f(K.y)} ${f(K.x + s * w)},${f(K.y)}" fill="none" stroke="#0f172a" stroke-width=".9"/>
+    <text class="${cls}" x="${f(x0)}" y="${f(K.y - 4)}" text-anchor="${anc}">${esc(l1)}</text><text class="${cls}" x="${f(x0)}" y="${f(K.y + 11)}" text-anchor="${anc}">${esc(l2)}</text></g>`;
+}
+function colocarCoord(pt, R) {
+  const P = puntoCota(pt, R);
+  if (estado.components.some(o => o.type === 'coord' && igual(o.coords[0], P))) { aviso('Ya hay coordenadas en ese punto', 'error', 1800); return; }
+  const hayRef = estado.components.some(o => o.type === 'coord' && refCoord(o));
+  const c = { id: nuevoId(), category: TIPOS.coord.cat, type: 'coord', nps: '', schedule: '', length: 0, lengthManual: false, coords: [P], rotation: 0 };
+  commit(() => estado.components.push(c));
+  aviso(hayRef ? 'Coordenadas calculadas desde la referencia: tóquelas con «Tocar» para cambiarlas' : 'Primer punto: tóquelo con «Tocar» y escriba sus coordenadas E y N de referencia (m)', 'ok', 3500);
+}
+/* ---------- Cota de ángulo entre dos tramos que se unen en un punto (ángulo real en 3D) ---------- */
+function brazosEn(P) {   // direcciones de tubería que salen del punto P
+  const out = [];
+  for (const t of tuberias()) {
+    if (igual(t.coords[0], P) || igual(t.coords[1], P)) { const otro = igual(t.coords[0], P) ? t.coords[1] : t.coords[0], v = dir3Tubo(t, P); if (v) out.push({ t, v, scr: unitAng(angPantalla(P, otro)) }); }
+    else if (sobreTubo(P, t)) { const v = dir3Tubo(t); if (v) { out.push({ t, v, scr: unitAng(angPantalla(P, t.coords[1])) }); out.push({ t, v: v.map(x => -x), scr: unitAng(angPantalla(P, t.coords[0])) }); } }
+  }
+  return out;
+}
+function paresAng(P) {
+  const b = brazosEn(P), pares = [];
+  for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) pares.push([b[i], b[j]]);
+  /* primero los pares que forman ángulo; los dos lados de un tramo recto (180°) al final */
+  const recto = ([a, c]) => a.v[0] * c.v[0] + a.v[1] * c.v[1] + a.v[2] * c.v[2] < -0.9999;
+  return pares.sort((x, y) => recto(x) - recto(y));
+}
+function anguloCota(c) {
+  const pares = paresAng(c.coords[0]); if (!pares.length) return null;
+  const [a, b] = pares[(Number(c.par) || 0) % pares.length], dot = Math.max(-1, Math.min(1, a.v[0] * b.v[0] + a.v[1] * b.v[1] + a.v[2] * b.v[2]));
+  const entre = Math.acos(dot) * 180 / Math.PI;
+  return { a, b, grados: c.desvio ? 180 - entre : entre, pares: pares.length };
+}
+function dibujoCotaAng(c, sel) {
+  const P = aPantalla(c.coords[0]), f = v => v.toFixed(1), A = anguloCota(c), r = 22 + (Number(c.radio) || 0);
+  if (!A) return `<g class="cmp${sel}" data-id="${c.id}"><circle class="hit" cx="${f(P.x)}" cy="${f(P.y)}" r="12"/><text class="cota err" x="${f(P.x + 10)}" y="${f(P.y - 10)}">∠ ?</text></g>`;
+  const p1 = { x: P.x + A.a.scr.x * r, y: P.y + A.a.scr.y * r }, p2 = { x: P.x + A.b.scr.x * r, y: P.y + A.b.scr.y * r };
+  const cruz = A.a.scr.x * A.b.scr.y - A.a.scr.y * A.b.scr.x, barre = cruz > 0 ? 1 : 0;
+  let m = { x: A.a.scr.x + A.b.scr.x, y: A.a.scr.y + A.b.scr.y }; const nm = Math.hypot(m.x, m.y); m = nm > 1e-6 ? { x: m.x / nm, y: m.y / nm } : { x: -A.a.scr.y, y: A.a.scr.x };
+  const T = { x: P.x + m.x * (r + 14), y: P.y + m.y * (r + 14) }, txt = `${Math.round(A.grados * 10) / 10}°${c.desvio ? ' desvío' : ''}`;
+  return `<g class="cmp${sel}" data-id="${c.id}"><circle class="hit" cx="${f(P.x)}" cy="${f(P.y)}" r="${f(r + 10)}"/>
+    <path d="M${f(p1.x)} ${f(p1.y)}A${r} ${r} 0 0 ${barre} ${f(p2.x)} ${f(p2.y)}" fill="none" stroke="#0f172a" stroke-width="1"/>
+    <circle cx="${f(p1.x)}" cy="${f(p1.y)}" r="1.6" fill="#0f172a"/><circle cx="${f(p2.x)}" cy="${f(p2.y)}" r="1.6" fill="#0f172a"/>
+    <text class="cota" x="${f(T.x)}" y="${f(T.y)}" text-anchor="middle" dominant-baseline="middle">${esc(txt)}</text></g>`;
+}
+function colocarCotaAng(pt, R) {
+  const P = puntoCota(pt, R);
+  if (paresAng(P).length === 0) { aviso('Toque un punto donde se unan dos tramos (codo, tee o unión de tubos)', 'error', 3000); return; }
+  if (estado.components.some(o => o.type === 'cotaAng' && igual(o.coords[0], P))) { aviso('Ya hay una cota de ángulo en ese punto', 'error', 1800); return; }
+  const c = { id: nuevoId(), category: TIPOS.cotaAng.cat, type: 'cotaAng', nps: '', schedule: '', length: 0, lengthManual: false, coords: [P], rotation: 0 };
+  commit(() => estado.components.push(c));
+  const A = anguloCota(c); aviso(`Ángulo entre tramos: ${Math.round(A.grados * 10) / 10}°${A.pares > 1 ? ' · con «Tocar» puede elegir otro par de tramos' : ''}`, 'ok', 3000);
+}
 function colocarElev(pt, R) {
   const P = puntoCota(pt, R);
   if (estado.components.some(o => o.type === 'elev' && igual(o.coords[0], P))) { aviso('Ya hay una elevación en ese punto', 'error', 1800); return; }
@@ -2222,6 +2326,8 @@ function colocarSimbolo(tipo, pt, R) {
   if (TIPOS[tipo].modo === 'cota') { colocarCota(pt, R); return; }
   if (TIPOS[tipo].modo === 'cadena') { colocarCadena(pt, R); return; }
   if (TIPOS[tipo].modo === 'elev') { colocarElev(pt, R); return; }
+  if (TIPOS[tipo].modo === 'coord') { colocarCoord(pt, R); return; }
+  if (TIPOS[tipo].modo === 'cotaAng') { colocarCotaAng(pt, R); return; }
   const Tx = TIPOS[tipo];
   let contraBrida = false;
   if (['linea', 'extremo', 'nodo'].includes(Tx.modo) && !Tx.noBOM && !Tx.propiedad && !(Tx.modo === 'nodo' && (puertoCercano(pt, R) || tuberiaCercana(pt, R)))) {
@@ -4349,6 +4455,28 @@ function renderPanelSeleccion() {
   const p = $('panel-sel'), c = estado.components.find(x => x.id === seleccion);
   if (!c) { seleccion = null; p.hidden = true; return; }
   const T = TIPOS[c.type], opNps = v => NPS_LISTA.map(n => `<option${n === v ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  if (c.type === 'coord') {
+    const ref = refCoord(c), calc = calcularCoordenadas().valor(c), v = ref ? [Number(c.e), Number(c.n)] : calc;
+    p.innerHTML = `<h4><span>Coordenadas E / N</span><button class="btn" onclick="seleccionar(null)" aria-label="Cerrar"><svg class="ico" viewBox="0 0 24 24"><use href="#i-x"/></svg></button></h4>
+      <label>Coordenadas (m)${ref ? ' · referencia' : calc ? ' · calculadas' : ' · sin referencia'}</label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><input data-p="coordE" type="number" step="0.001" inputmode="decimal" placeholder="E" value="${v ? v[0] : ''}"><input data-p="coordN" type="number" step="0.001" inputmode="decimal" placeholder="N" value="${v ? v[1] : ''}"></div>
+      ${ref ? `<button class="btn" style="width:100%;margin-top:5px" data-acc="coordAuto">Calcular desde otra referencia</button>` : ''}
+      <div style="font-size:11px;color:var(--s400);margin-top:4px">Escriba E y N de un punto conocido (queda como REF). Las demás se calculan con el largo real de los tubos y el norte del isométrico.</div>
+      <div class="acc"><button class="btn" data-acc="ladoCota"><svg class="ico" viewBox="0 0 24 24"><use href="#i-rotate"/></svg>Cambiar de lado</button>
+        <button class="btn peligro" data-acc="borrar"><svg class="ico" viewBox="0 0 24 24"><use href="#i-trash"/></svg>Borrar</button></div>`;
+    p.hidden = false; return;
+  }
+  if (c.type === 'cotaAng') {
+    const A = anguloCota(c);
+    p.innerHTML = `<h4><span>Cota de ángulo</span><button class="btn" onclick="seleccionar(null)" aria-label="Cerrar"><svg class="ico" viewBox="0 0 24 24"><use href="#i-x"/></svg></button></h4>
+      <div style="font:700 15px var(--mono);color:var(--verde);margin:4px 0">${A ? Math.round(A.grados * 10) / 10 + '°' : 'sin tramos'}</div>
+      <label style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:12px;color:var(--s200)"><input type="checkbox" data-p="angDesvio" style="width:18px;height:18px"${c.desvio ? ' checked' : ''}> Mostrar el desvío (180° − ángulo entre tramos)</label>
+      ${A && A.pares > 1 ? `<button class="btn" style="width:100%;margin-top:6px" data-acc="angPar">Medir otro par de tramos (${((Number(c.par) || 0) % A.pares) + 1} de ${A.pares})</button>` : ''}
+      <div style="display:flex;gap:4px;margin-top:6px"><button class="btn" data-acc="angMas" style="flex:1">Arco más grande</button><button class="btn" data-acc="angMenos" style="flex:1">Más pequeño</button></div>
+      <div style="font-size:11px;color:var(--s400);margin-top:4px">Ángulo real entre los dos tramos (en 3D), aunque en el isométrico se vea distinto.</div>
+      <div class="acc"><button class="btn peligro" data-acc="borrar"><svg class="ico" viewBox="0 0 24 24"><use href="#i-trash"/></svg>Borrar</button></div>`;
+    p.hidden = false; return;
+  }
   if (c.type === 'elev') {
     const ref = c.elev != null && c.elev !== '', calc = calcularElevaciones().valor(c);
     p.innerHTML = `<h4><span>Elevación EL</span><button class="btn" onclick="seleccionar(null)" aria-label="Cerrar"><svg class="ico" viewBox="0 0 24 24"><use href="#i-x"/></svg></button></h4>
@@ -4482,6 +4610,15 @@ $('panel-sel').addEventListener('change', e => {
     const v = deUnidad(parseFloat(txt)), Lr = longitudTubo(t);
     if (txt !== '' && !(v > 0 && v < Lr)) { aviso(`La distancia debe estar entre 0 y ${fmtLong(Lr)} (largo del tramo)`, 'error', 3500); renderPanelSeleccion(); return; }
     commit(() => { c.posRef = i; if (txt === '') delete c.posReal; else c.posReal = { ref: [...t.coords[i]], d: r3(v) }; });
+  } else if (k === 'coordE' || k === 'coordN') {
+    const box = e.target.closest('#panel-sel'), tE = String(box.querySelector('[data-p="coordE"]').value).trim().replace(',', '.'), tN = String(box.querySelector('[data-p="coordN"]').value).trim().replace(',', '.');
+    const calc = calcularCoordenadas().valor(c), vE = parseFloat(tE), vN = parseFloat(tN);
+    if ((tE !== '' && !isFinite(vE)) || (tN !== '' && !isFinite(vN))) { aviso('Coordenada no válida', 'error'); renderPanelSeleccion(); return; }
+    /* si quedan las calculadas tal cual (o alguna vacía), no se vuelve referencia */
+    const igualCalc = calc && Math.abs(vE - calc[0]) < 5e-4 && Math.abs(vN - calc[1]) < 5e-4;
+    commit(() => { if (tE === '' || tN === '' || (!refCoord(c) && igualCalc)) { delete c.e; delete c.n; } else { c.e = Math.round(vE * 1000) / 1000; c.n = Math.round(vN * 1000) / 1000; } });
+  } else if (k === 'angDesvio') {
+    commit(() => { if (e.target.checked) c.desvio = true; else delete c.desvio; });
   } else if (k === 'refCota') {
     commit(() => { if (e.target.checked) c.ref = true; else delete c.ref; });
   } else if (k === 'tolCota') {
@@ -4532,6 +4669,9 @@ $('panel-sel').addEventListener('click', e => {
   if (b.dataset.acc === 'hacerDirecto') { commit(() => { c.directo = true; c.lengthManual = false; }); aviso('Tramo accesorio con accesorio: sin tubo en el listado', 'ok', 2500); }
   if (b.dataset.acc === 'ladoCota') commit(() => { c.lado = c.lado === -1 ? 1 : -1; });
   if (b.dataset.acc === 'elevAuto') commit(() => { delete c.elev; });
+  if (b.dataset.acc === 'coordAuto') commit(() => { delete c.e; delete c.n; });
+  if (b.dataset.acc === 'angPar') commit(() => { c.par = (Number(c.par) || 0) + 1; });
+  if (b.dataset.acc === 'angMas' || b.dataset.acc === 'angMenos') commit(() => { c.radio = Math.max(-12, Math.min(60, (Number(c.radio) || 0) + (b.dataset.acc === 'angMas' ? 8 : -8))); if (!c.radio) delete c.radio; });
   if (['txtIzq', 'txtDer', 'txtLejos', 'txtCerca', 'txtCentro'].includes(b.dataset.acc)) commit(() => {
     const a = b.dataset.acc;
     if (a === 'txtCentro') { delete c.txtD; delete c.txtN; return; }
@@ -4592,6 +4732,8 @@ const GIROS_TXT = ['hacia arriba', 'hacia abajo', 'hacia un lado', 'hacia el otr
 const PISTAS = {
   cota: 'Cota: toque el primer punto (pieza, extremo de tubo o punto del tubo)',
   elev: 'Elevación EL: toque el punto (extremo de tubo, pieza o punto del tubo)',
+  coord: 'Coordenadas E/N: toque el punto (extremo de tubo, pieza o punto del tubo)',
+  cotaAng: 'Cota de ángulo: toque el punto donde se unen dos tramos',
   cota_cadena: 'Cota en cadena: toque el primer punto; luego cada punto siguiente (el último otra vez para terminar)',
   pan: 'Mover: arrastre la hoja · pellizque para zoom',
   conjunto: 'Mover todo: arrastre el isométrico completo; las conexiones, cotas y juntas no cambian',
