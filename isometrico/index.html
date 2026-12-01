@@ -785,8 +785,8 @@ const UNIDADES = ['ML', 'm', 'UND', 'GLB', 'KG', 'JGO'];
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v54';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-01T19:00';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v55';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-01T22:00';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -1742,6 +1742,54 @@ function sobreTubo(P, c) {
   return t > 1e-6 && t < 1 - 1e-6 && Math.hypot(a.x + t * dx - s.x, a.y + t * dy - s.y) < 0.5;
 }
 const tocaTubo = (P, c) => igual(c.coords[0], P) || igual(c.coords[1], P) || sobreTubo(P, c);
+/* ---------- Rumbo en planta: girar un ramal 0–360° alrededor del punto donde nace ----------
+   El ramal queda horizontal (plano H, ángulo desde N) y conserva su largo. Nace en el extremo que toca otra tubería;
+   el otro extremo debe estar libre (sin otro tubo): las piezas que hay allí (válvula, brida, tapón…) se mueven con él.
+   La media copla / olet donde nace voltea su salida hacia el ramal. */
+const otrosTubos = t => tuberias().filter(o => o !== t);
+function ramalGirable(t) {
+  const con = P => otrosTubos(t).some(o => tocaTubo(P, o));
+  const c0 = con(t.coords[0]), c1 = con(t.coords[1]);
+  if (c0 && c1) return null;
+  return { pivote: c1 ? 1 : 0 };
+}
+function largoMalla(A, B, t) {
+  const D = dirEntre(A, B); if (D) return D.pasos;
+  const pl = t && t.libre && PLANOS[t.libre.plano] ? t.libre.plano : 'H', v = enPlano(pl, B[0] - A[0], B[1] - A[1]);
+  return Math.hypot(v.x, v.y);
+}
+function rumboActual(t, piv) {
+  const A = t.coords[piv], B = t.coords[1 - piv];
+  if (t.libre && t.libre.plano === 'H' && !dirEntre(A, B)) { const v = enPlano('H', B[0] - A[0], B[1] - A[1]); return Math.round(((Math.atan2(v.y, v.x) * 180 / Math.PI) + 360) % 360); }
+  const D = dirEntre(A, B); if (D && (D.ang === 90 || D.ang === 270)) return null;   // vertical
+  if (D) { const v = enPlano('H', D.d[0], D.d[1]); return Math.round(((Math.atan2(v.y, v.x) * 180 / Math.PI) + 360) % 360); }
+  return null;   // inclinado en un plano vertical
+}
+function girarRamal(t, rumbo) {
+  const g = ramalGirable(t); if (!g) { aviso('Este tramo está unido a tubería en los dos extremos: no se puede girar', 'error', 3500); return; }
+  const piv = g.pivote, A = t.coords[piv], viejo = t.coords[1 - piv], L = largoMalla(A, viejo, t);
+  if (!(L > 1e-6)) return;
+  const ang = ((Number(rumbo) % 360) + 360) % 360, B = desdePlano('H', A, L, ang);
+  commit(() => {
+    for (const o of estado.components) {
+      if (o === t || !o.coords) continue;
+      /* piezas, cotas y elevaciones en el extremo libre se mueven con el ramal */
+      o.coords = o.coords.map(P => igual(P, viejo) ? B.slice() : P);
+      if (o.type !== 'pipe' && o.type !== 'cota' && o.type !== 'elev' && igual(o.coords[0], B) && ['linea', 'extremo'].includes(TIPOS[o.type]?.modo)) o.rotation = angPantalla(A, B);
+    }
+    t.coords[1 - piv] = B; t.libre = { plano: 'H', ang }; t.rotation = angPantalla(t.coords[0], t.coords[1]);
+    /* la media copla u olet donde nace: su salida mira hacia el ramal */
+    const dir = unitAng(angPantalla(A, B));
+    for (const o of estado.components) {
+      if (o === t || o.type === 'pipe' || !o.coords || !igual(o.coords[0], A) || !TIPOS[o.type]) continue;
+      if (!['half_coupling', 'weldolet', 'sockolet', 'threadolet'].includes(o.type)) continue;
+      let mejor = 0, dmax = -2;
+      for (let k = 0; k < 4; k++) { const n = normalSimbolo(o.rotation, k), d = -(n.x * dir.x + n.y * dir.y); if (d > dmax) { dmax = d; mejor = k; } }   // el símbolo sale hacia −n
+      o.giro = mejor;
+    }
+  });
+  aviso(`Ramal girado: rumbo ${ang}° en planta`, 'ok', 2000);
+}
 /* Parte un tramo en P (la longitud manual se reparte en proporción) y devuelve el tramo nuevo P→B */
 function partirTubo(c, P) {
   const tot = pasosReales(c), d = JSON.parse(JSON.stringify(c));
@@ -4306,6 +4354,8 @@ function renderPanelSeleccion() {
     ${T.reduce ? `<label>Diámetro menor</label><select data-p="npsRed">${opNps(c.npsRed)}</select>` : ''}
     <label>Especificación</label><select data-p="schedule">${Object.keys(SPECS).map(s => `<option value="${esc(s)}"${s === c.schedule ? ' selected' : ''}>${esc(SPECS[s].corto)}</option>`).join('')}</select>
     ${T.modo !== 'equipo' && !T.noBOM ? `<button class="btn" style="width:100%;margin-top:5px" data-acc="specLinea">Aplicar esta especificación a toda la línea</button>` : ''}
+    ${c.type === 'pipe' && ramalGirable(c) ? (() => { const g = ramalGirable(c), r = rumboActual(c, g.pivote); return `<label>Rumbo en planta (° desde N) · gira el ramal alrededor de donde nace</label>
+      <div style="display:flex;gap:5px"><button class="btn" data-acc="rumboMenos" title="Girar −15°">−15°</button><input data-p="rumbo" type="number" step="1" inputmode="numeric" placeholder="${r == null ? 'vertical/inclinado: escriba el rumbo' : ''}" value="${r == null ? '' : r}" style="flex:1;min-width:0"><button class="btn" data-acc="rumboMas" title="Girar +15°">+15°</button></div>`; })() : ''}
     ${c.type === 'pipe' ? `<label>Longitud (${txtUnidad()})${c.lengthManual ? ' · manual' : ' · por grilla'}</label>
       <div style="display:flex;gap:5px"><input data-p="length" type="number" step="any" min="0" inputmode="decimal" value="${aUnidad(longitudTubo(c))}">
       <button class="btn" data-acc="auto" title="Volver a la longitud por grilla">Grilla</button></div>
@@ -4354,6 +4404,10 @@ $('panel-sel').addEventListener('change', e => {
     const a = parseFloat(String(e.target.value).replace(',', '.'));
     if (!isFinite(a)) { aviso('Ángulo no válido', 'error'); renderPanelSeleccion(); return; }
     commit(() => cambiarAnguloLibre(c, a));
+  } else if (k === 'rumbo') {
+    const v = parseFloat(String(e.target.value).replace(',', '.'));
+    if (!isFinite(v)) { aviso('Escriba el rumbo en grados (0 a 359)', 'error'); renderPanelSeleccion(); return; }
+    girarRamal(c, v);
   } else if (k === 'elevRef') {
     const t = String(e.target.value).trim().replace(',', '.'), v = parseFloat(t);
     if (t !== '' && !isFinite(v)) { aviso('Elevación no válida', 'error'); renderPanelSeleccion(); return; }
@@ -4441,6 +4495,7 @@ $('panel-sel').addEventListener('click', e => {
     aviso(`${lista.length} componentes de la línea pasaron a ${SPECS[c.schedule]?.corto || c.schedule}`, 'ok', 2600);
   }
   if (b.dataset.acc === 'auto') commit(() => { c.lengthManual = false; c.length = longitudTubo(c); });
+  if (b.dataset.acc === 'rumboMenos' || b.dataset.acc === 'rumboMas') { const g = ramalGirable(c); if (g) { const r = rumboActual(c, g.pivote) ?? 0; girarRamal(c, r + (b.dataset.acc === 'rumboMas' ? 15 : -15)); } }
   if (b.dataset.acc === 'coladaIgual' && c.traz) {
     const iguales = componentesDeLinea(c).filter(o => o !== c && o.type === c.type && o.nps === c.nps && (o.npsRed || '') === (c.npsRed || '') && o.schedule === c.schedule);
     if (!iguales.length) { aviso('No hay otros iguales en esta línea', 'error'); return; }
