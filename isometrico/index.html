@@ -794,8 +794,8 @@ const UNIDADES = ['ML', 'm', 'UND', 'GLB', 'KG', 'JGO'];
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v61';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-04T17:00';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v62';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-05T17:00';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -1426,8 +1426,44 @@ function numeracionSoldaduras() {
     });
     return { w, k: mejor };
   }).sort((x, y) => x.k[0] - y.k[0] || x.k[1] - y.k[1]);
-  llave.forEach((x, n) => mapa.set(x.w.id, n + 1));
+  /* juntas con número fijo (c.num) lo conservan; las demás siguen el recorrido a partir del mayor número fijo */
+  let sig = Math.max(0, ...welds.map(w => Number(w.num) || 0));
+  llave.forEach(x => mapa.set(x.w.id, Number(x.w.num) > 0 ? Number(x.w.num) : (sig += 1)));
   return mapa;
+}
+/* deja fijo el número actual de cada junta (así agregar, mover o borrar una junta no cambia las demás) */
+/* la junta elegida pasa a ser W1 y las demás siguen el recorrido desde ella (las anteriores quedan al final) */
+function numerarDesde(id) {
+  for (const w of estado.components) if (w.type === 'weld') delete w.num;
+  const orden = [...numeracionSoldaduras()].sort((a, b) => a[1] - b[1]).map(x => x[0]), i = orden.indexOf(id); if (i < 0) return;
+  const nuevo = orden.slice(i).concat(orden.slice(0, i));
+  for (const w of estado.components) if (w.type === 'weld') w.num = nuevo.indexOf(w.id) + 1;
+}
+function fijarNumeros() {
+  const m = numeracionSoldaduras();
+  for (const w of estado.components) if (w.type === 'weld' && !(Number(w.num) > 0)) w.num = m.get(w.id);
+}
+let moverJuntaId = null;
+/* mueve la junta al punto tocado sobre la tubería (exacto sobre el tubo; a un extremo o nodo si está muy cerca) */
+function clicMoverJunta(pt, R) {
+  const w = estado.components.find(x => x.id === moverJuntaId); moverJuntaId = null; actualizarBarraEstado();
+  if (!w) return;
+  let P = null; const pp = puertoCercano(pt, R * 0.6);
+  if (pp) P = pp;
+  else {
+    let mejor = null, dmin = R * 1.5;
+    for (const c of tuberias()) { const A = aPantalla(c.coords[0]), B = aPantalla(c.coords[1]), dx = B.x - A.x, dy = B.y - A.y, L2 = dx * dx + dy * dy; if (!L2) continue;
+      const t = Math.max(0, Math.min(1, ((pt.x - A.x) * dx + (pt.y - A.y) * dy) / L2)), d = Math.hypot(pt.x - A.x - t * dx, pt.y - A.y - t * dy);
+      if (d < dmin) { dmin = d; mejor = { c, t }; } }
+    if (mejor) { const [a, b] = mejor.c.coords; P = [0, 1].map(i => +(a[i] + (b[i] - a[i]) * mejor.t).toFixed(6)); }
+  }
+  if (!P) { aviso('Toque sobre la tubería: la junta no se movió', 'error', 2500); return; }
+  const s = aPantalla(P);
+  if (estado.components.some(o => o !== w && o.type === 'weld' && (() => { const q = aPantalla(o.coords[0]); return Math.hypot(q.x - s.x, q.y - s.y) < 5; })())) { aviso('Ya hay una junta en ese punto', 'error', 2500); return; }
+  const tb = tuberias().find(t => tocaTubo(P, t));
+  commit(() => { fijarNumeros(); w.coords = [P]; if (tb) { w.rotation = angPantalla(tb.coords[0], tb.coords[1]); if (!w.nps) w.nps = tb.nps; } });
+  seleccionar(w.id);
+  aviso(`W${w.num} movida (conserva su número y sus registros)`, 'ok', 2500);
 }
 
 function renderLienzo() {
@@ -2487,7 +2523,7 @@ function colocarSimbolo(tipo, pt, R) {
     if (pieza) c.junta = pieza.type === 'flange_so' ? 'FILETE' : tipoUnion(pieza) === 'SW' ? 'SW' : 'BW';
   }
   if (contraBrida) c.rotation = normAng(c.rotation + 180);
-  if (!T.reduce) { commit(() => estado.components.push(c)); aviso(`${T.corto} colocado`, 'ok', 900); sugerirPegado(tuberias().filter(t => tocaTubo(c.coords[0], t))); return; }
+  if (!T.reduce) { commit(() => { if (tipo === 'weld' && estado.components.some(o => o.type === 'weld')) fijarNumeros(); estado.components.push(c); }); aviso(`${T.corto} colocado`, 'ok', 900); sugerirPegado(tuberias().filter(t => tocaTubo(c.coords[0], t))); return; }
   /* reducción en la unión de dos tramos de distinto diámetro: toma mayor y menor de los tramos, sin preguntar */
   if (REDUCTORES_LINEA.includes(tipo)) {
     const unidos = tuberias().filter(p => igual(p.coords[0], pos.P) || igual(p.coords[1], pos.P));
@@ -2733,6 +2769,7 @@ function generarJuntas() {
   }
   if (!nuevas.length) { aviso(omitidas.size ? `Sin juntas nuevas (uniones no soldadas: ${[...omitidas].join(', ')})` : 'No hay juntas nuevas para agregar', null, 3500); return; }
   commit(() => {
+    if (existentes.length) fijarNumeros();
     for (const { s, origen, nps, junta, detalle } of nuevas) estado.components.push(Object.assign(crearComponente('weld', [red6(aRed(s.x, s.y))], origen.rotation || 0), { nps, schedule: origen.schedule, junta, ...(detalle ? { detalle } : {}) }));
   });
   aviso(`Se agregaron ${nuevas.length} juntas soldadas`, 'ok', 2500);
@@ -4686,6 +4723,11 @@ function renderPanelSeleccion() {
     ${panelUbicacion(c)}
     ${c.type === 'pipe' ? `<label>Pendiente</label><button class="btn" style="width:100%" data-acc="pend">${c.pendiente ? `PEND. ${c.pendiente.valor}% · baja hacia el ${c.pendiente.haciaFin === false ? 'inicio' : 'final'}` : 'Agregar pendiente'}</button>` : ''}
     ${c.type === 'weld' ? panelJunta(c) : ''}
+    ${c.type === 'weld' ? `<label>Número de junta${Number(c.num) > 0 ? ' · fijo' : ' · automático'}</label>
+      <div style="display:flex;gap:5px;align-items:center"><span style="font:800 15px var(--mono)">W</span><input data-p="numJ" type="number" min="1" step="1" inputmode="numeric" value="${numeracionSoldaduras().get(c.id) || ''}" style="flex:1"></div>
+      <button class="btn ancho azul" data-acc="moverJunta">Mover esta junta a otro punto</button>
+      <button class="btn ancho" data-acc="numerarDesde">Que esta sea W1 (numerar desde aquí)</button>
+      <button class="btn ancho" data-acc="renumerar">Renumerar todas según el recorrido</button>` : ''}
     ${c.type === 'weld' ? `<label>Tipo de junta</label><select data-p="junta">${[['BW', 'A tope (BW)'], ['SW', 'Socket weld (filete)'], ['FILETE', 'Filete (brida slip-on o injerto de copla)']].map(([v, t]) => `<option value="${v}"${(c.junta || 'BW') === v ? ' selected' : ''}>${t}</option>`).join('')}</select>` : ''}
     ${T.modo === 'equipo' ? `<label>TAG del equipo</label><input data-p="tag" maxlength="24" placeholder="Ej: P-101, TK-01" value="${esc(c.tag || '')}">` : ''}
     ${c.type !== 'pipe' && c.type !== 'weld' && !TIPOS[c.type].noBOM && T.modo !== 'equipo' ? `<div style="margin-top:6px;font:600 11px var(--mono);color:var(--s300)">Unión: ${tipoUnion(c)}${holgura(c) ? ` · holgura ${fmtLong(holgura(c))} por junta` : ''}</div>` : ''}
@@ -4699,6 +4741,11 @@ function renderPanelSeleccion() {
 }
 $('panel-sel').addEventListener('change', e => {
   const k = e.target.dataset.p, c = estado.components.find(x => x.id === seleccion); if (!k || !c) return;
+  if (k === 'numJ') {
+    const n = Math.round(Number(e.target.value)); if (!(n > 0)) { aviso('Escriba un número mayor que 0', 'error'); return; }
+    commit(() => { fijarNumeros(); const otra = estado.components.find(o => o.type === 'weld' && o !== c && Number(o.num) === n); if (otra) otra.num = c.num; c.num = n; });
+    aviso(`Número de junta: W${n}`, 'ok', 1500); return;
+  }
   if (k === 'length') {
     const v = deUnidad(parseFloat(String(e.target.value).replace(',', '.')));
     if (v === 0) { commit(() => { c.directo = true; c.lengthManual = false; }); aviso('Largo 0: tramo accesorio con accesorio (sin tubo)', 'ok', 2500); return; }
@@ -4788,6 +4835,11 @@ $('panel-sel').addEventListener('change', e => {
 $('panel-sel').addEventListener('click', e => {
   const b = e.target.closest('[data-acc]'), c = estado.components.find(x => x.id === seleccion); if (!b || !c) return;
   if (b.dataset.acc === 'borrar') deleteSelected();
+  if (b.dataset.acc === 'moverJunta') { moverJuntaId = c.id; actualizarBarraEstado(); aviso('Toque el nuevo punto de la junta sobre la tubería', null, 3000); return; }
+  if (b.dataset.acc === 'numerarDesde') { abrirModal({ titulo: 'Numerar desde esta junta', html: '<p>Esta junta pasa a ser <b>W1</b> y las demás se numeran W2, W3… siguiendo el recorrido de la línea desde aquí. Úselo antes de reportar juntas soldadas: los números ya entregados cambian.</p>', okTxt: 'Numerar desde aquí',
+    alAceptar: () => { commit(() => numerarDesde(c.id)); seleccionar(c.id); aviso('Esta junta es W1; las demás siguen desde aquí', 'ok', 2500); } }); return; }
+  if (b.dataset.acc === 'renumerar') { abrirModal({ titulo: 'Renumerar juntas', html: '<p>Todas las juntas se numeran otra vez desde W1 siguiendo el recorrido de la línea. Úselo solo si aún no hay juntas soldadas o reportadas con su número actual.</p>', okTxt: 'Renumerar',
+    alAceptar: () => { commit(() => { for (const w of estado.components) if (w.type === 'weld') delete w.num; }); aviso('Juntas renumeradas', 'ok', 2000); } }); return; }
   if (b.dataset.acc === 'invertir') commit(() => {
     c.rotation = normAng(c.rotation + 180);
     if (REDUCTORES_LINEA.includes(c.type)) aplicarReduccion(c);
@@ -4853,7 +4905,7 @@ $('panel-sel').addEventListener('change', () => {
 function deleteSelected() {
   if (!seleccion) { aviso('Seleccione primero un componente (herramienta Tocar)'); return; }
   const id = seleccion;
-  commit(() => { estado.components = estado.components.filter(c => c.id !== id); seleccion = null; });
+  commit(() => { if (estado.components.find(c => c.id === id)?.type === 'weld') fijarNumeros(); estado.components = estado.components.filter(c => c.id !== id); seleccion = null; });
 }
 
 /* símbolos que van sobre el tubo (en línea o en un extremo): se invierten 180° o se giran 90° alrededor del tubo */
@@ -4878,7 +4930,7 @@ function setActiveTool(t) {
   if (trazo) terminarTrazo();
   if (cadena) terminarCadena();
   if (alargarSel) { alargarSel = null; limpiarGuia(); }
-  cotaInicio = null;
+  cotaInicio = null; moverJuntaId = null;
   herramienta = t;
   document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('activa', b.dataset.tool === t));
   document.querySelectorAll('[data-rapida]').forEach(b => b.classList.toggle('activa', b.dataset.rapida === t));
@@ -4888,7 +4940,8 @@ function setActiveTool(t) {
   if (window.innerWidth < 1024) toggleSidebar(false);
 }
 function actualizarBarraEstado() {
-  $('pista').textContent = trazo && trazo.cadena ? 'Toque el siguiente punto · toque el mismo punto para terminar'
+  $('pista').textContent = moverJuntaId ? `Mover junta W${numeracionSoldaduras().get(moverJuntaId) || ''}: toque el nuevo punto sobre la tubería`
+    : trazo && trazo.cadena ? 'Toque el siguiente punto · toque el mismo punto para terminar'
     : herramienta === 'pipe' ? pistaTuberia() : PISTAS[herramienta] || `${TIPOS[herramienta]?.corto || ''}: toque sobre la tubería o el nodo`;
   $('btn-terminar').hidden = !(trazo && trazo.cadena);
 }
@@ -4934,6 +4987,7 @@ svg.addEventListener('pointerdown', e => {
   }
   e.preventDefault();
   const pt = puntoSVG(e), R = radioCaptura(e);
+  if (moverJuntaId && e.button !== 1) { clicMoverJunta(pt, R); return; }
   if (herramienta === 'pan' || e.button === 1) { arrastreHoja = { x: e.clientX, y: e.clientY }; svg.style.cursor = 'grabbing'; return; }
   if (herramienta === 'conjunto') { conjuntoArr = { p0: pt, dp: 0, dq: 0 }; return; }
   if (herramienta === 'alargar') { clicAlargar(pt, R); return; }
