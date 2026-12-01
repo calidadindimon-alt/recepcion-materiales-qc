@@ -53,9 +53,11 @@ Deno.serve(async (req) => {
       if (e) fallidas[id] = e.message; else copiadas.push(id);
       continue;
     }
-    const e1 = (await db.from("respaldo_lineas").upsert({ ...fila, recibido: new Date().toISOString() })).error;
-    const e2 = e1 ? null : (await db.from("respaldo_versiones").insert({ linea_id: id, obra: fila.obra, linea: fila.linea, datos, borrada: fila.borrada, actualizado, por_email: fila.por_email })).error;
-    if (e1 || e2) fallidas[id] = (e1 || e2)!.message; else copiadas.push(id);
+    /* se guarda solo si es más nueva (o igual) que la que hay: dos guardados casi juntos no dejan el viejo encima */
+    const r1 = await db.rpc("respaldo_guardar_linea", { p: fila });
+    if (r1.error) { fallidas[id] = r1.error.message; continue; }
+    const e2 = (await db.from("respaldo_versiones").insert({ linea_id: id, obra: fila.obra, linea: fila.linea, datos, borrada: fila.borrada, actualizado, por_email: fila.por_email })).error;
+    if (e2) fallidas[id] = e2.message; else copiadas.push(id);
   }
   return json({ copiadas, fallidas });
 });
