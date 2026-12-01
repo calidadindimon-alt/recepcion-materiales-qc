@@ -339,6 +339,8 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
           <label class="fila-opc"><span>Confirmar longitud al trazar</span><input type="checkbox" id="chk-manual-len" checked></label>
           <div class="fila-opc"><span>Cotas del plano</span><select id="sel-cotas" class="sel" style="color:var(--cian)">
             <option value="ambas">Centro-centro + corte</option><option value="cc">Centro a centro</option><option value="corte">Longitud de corte</option></select></div>
+          <div class="fila-opc"><span>Norte del isométrico</span><select id="sel-norte" class="sel" style="color:var(--cian)">
+            <option value="0">N ↗ (estándar)</option><option value="90">N ↘ (girado 90°)</option><option value="180">N ↙ (girado 180°)</option><option value="270">N ↖ (girado 270°)</option></select></div>
           <label class="fila-opc"><span>Ocultar todas las cotas</span><input type="checkbox" id="chk-ocultar-cotas"></label>
           <label class="fila-opc"><span>Ocultar notas del dibujo</span><input type="checkbox" id="chk-ocultar-notas"></label>
           <label class="fila-opc"><span>Descontar accesorios en el BOM</span><input type="checkbox" id="chk-descontar" checked></label>
@@ -785,8 +787,8 @@ const UNIDADES = ['ML', 'm', 'UND', 'GLB', 'KG', 'JGO'];
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v55';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-01T22:00';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v56';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-02T14:00';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -800,7 +802,8 @@ const estado = {
   descontar: true,      // el BOM suma longitud de corte (descontando accesorios), no centro a centro
   apertura: 1.6,        // apertura de raíz en juntas a tope BW (mm)
   sepSW: 1.6,           // separación entre tubo y fondo del socket antes de soldar SW (mm)
-  trazo: { modo: 'iso', plano: 'H' },  // modo: 'iso' o paso angular libre ('15' | '5' | '1'); plano del ángulo libre
+  trazo: { modo: 'iso', plano: 'H' },
+  norte: 0,             // hacia dónde apunta el norte del isométrico: 0 = eje de 30° (estándar), 90, 180 o 270 (girado)  // modo: 'iso' o paso angular libre ('15' | '5' | '1'); plano del ángulo libre
   lineaId: null,        // identificador de la línea en la lista de obras del equipo
   qc: {}                // datos de calidad para QC-F-004 / QC-F-015 (WPS, PQR, lugar, reporte, contrato, equipo, TAG, firmas…)
 };
@@ -874,6 +877,22 @@ const PLANOS = {
   NZ: { a1: [1, 0],  a2: [1, 1],  nombre: 'vertical N-S', ref: 'N', corto: 'Plano N-S' },
   EZ: { a1: [0, -1], a2: [1, 1],  nombre: 'vertical E-O', ref: 'E', corto: 'Plano E-O' }
 };
+/* Norte del isométrico: la malla no cambia, solo qué dirección se llama N. Ángulo en planta de la malla (desde el eje a1)
+   ↔ rumbo de brújula (desde N, en sentido horario). Los planos verticales se nombran según el norte elegido. */
+const NORTES = [0, 90, 180, 270];
+const gradoBrujula = g => (((g - (estado.norte || 0)) % 360) + 360) % 360;
+const gradoMalla = b => (((b + (estado.norte || 0)) % 360) + 360) % 360;
+const letraRumbo = b => ({ 0: 'N', 90: 'E', 180: 'S', 270: 'O' })[Math.round(b) % 360] || 'N';
+const planoRef = pl => pl === 'H' ? 'N' : letraRumbo(gradoBrujula(pl === 'NZ' ? 0 : 90));
+const planoEje = pl => ['N', 'S'].includes(planoRef(pl)) ? 'N-S' : 'E-O';
+const planoNombre = pl => pl === 'H' ? 'horizontal' : 'vertical ' + planoEje(pl);
+const planoCorto = pl => pl === 'H' ? 'Plano H' : 'Plano ' + planoEje(pl);
+const angMostrar = (pl, a) => pl === 'H' ? r3(gradoBrujula(a)) : a;
+const angGuardar = (pl, a) => pl === 'H' ? gradoMalla(a) : a;
+function etiquetasPlanos() {
+  const sp = $('sel-plano'); if (!sp) return;
+  for (const o of sp.options) o.textContent = o.value === 'H' ? 'Horizontal (desde N)' : 'Vertical ' + planoEje(o.value);
+}
 function enPlano(plano, dp, dq) {
   const { a1, a2 } = PLANOS[plano] || PLANOS.H, det = a1[0] * a2[1] - a2[0] * a1[1];
   return { x: (dp * a2[1] - a2[0] * dq) / det, y: (a1[0] * dq - a1[1] * dp) / det };
@@ -1099,8 +1118,11 @@ function prepararLienzo() {
       <line x1="0" y1="0" x2="0" y2="${H}"/><line x1="${W / 2}" y1="0" x2="${W / 2}" y2="${H}"/>
       <line x1="0" y1="${H}" x2="${W}" y2="0"/><line x1="0" y1="0" x2="${W}" y2="${H}"/></g>
     <circle cx="0" cy="0" r="0.9" fill="#7dd3fc"/><circle cx="${W / 2}" cy="${H / 2}" r="0.9" fill="#7dd3fc"/>`;
-  /* rosa de orientación: Norte sobre el eje de 30° */
-  const n = { x: LIENZO.w - 70, y: 60 }, u = unitAng(30);
+  pintarNorte();
+}
+/* rosa de orientación: el Norte apunta al eje de la malla elegido (estándar: eje de 30°) */
+function pintarNorte() {
+  const n = { x: LIENZO.w - 70, y: 60 }, u = unitAng(angPantalla([0, 0], desdePlano('H', [0, 0], 1, gradoMalla(0))));
   $('capa-norte').innerHTML = `<g stroke="#000" stroke-width="1.6" fill="none">
       <line x1="${n.x - u.x * 26}" y1="${n.y - u.y * 26}" x2="${n.x + u.x * 26}" y2="${n.y + u.y * 26}"/>
       <polygon points="${n.x + u.x * 30},${n.y + u.y * 30} ${n.x + u.x * 18 + 0.5 * 5},${n.y + u.y * 18 + C30 * 5} ${n.x + u.x * 18 - 0.5 * 5},${n.y + u.y * 18 - C30 * 5}" fill="#000"/></g>
@@ -1653,7 +1675,7 @@ function dibujarFantasma(pt, R) {
   const g = $('capa-guia');
   if (!trazo) { const s = snapInicio(pt, R); g.innerHTML = indicadorSnap(s.P, s.iman); actualizarHUD(null, 0, s.iman); return; }
   const r = resolverFin(trazo.inicio, pt, R), A = aPantalla(trazo.inicio), B = aPantalla(r.fin);
-  const angTxt = r.libre ? `∠${f2(r.angPlano).replace(/\.00$/, '')}° ${PLANOS[r.plano].corto}` : `${Math.round(r.ang)}°`;
+  const angTxt = r.libre ? `∠${f2(angMostrar(r.plano, r.angPlano)).replace(/\.00$/, '')}° ${planoCorto(r.plano)}` : `${Math.round(r.ang)}°`;
   g.innerHTML = `<line x1="${A.x}" y1="${A.y}" x2="${B.x}" y2="${B.y}" stroke="#f59e0b" stroke-width="3" stroke-dasharray="7 5" stroke-linecap="round"/>
     ${indicadorSnap(trazo.inicio, true)}${indicadorSnap(r.fin, r.iman)}
     <text x="${B.x + 10}" y="${B.y - 10}" font-size="12" font-weight="800" fill="#b45309" paint-order="stroke" stroke="#fff" stroke-width="3">${fmtLong(r.pasos * estado.escala)} · ${angTxt}</text>`;
@@ -1713,6 +1735,7 @@ function aplicarProyecto(o) {
   estado.catalogoPropio = Array.isArray(o.catalogoPropio) ? o.catalogoPropio.filter(it => it && /^u_/.test(it.id) && it.nombre) : [];
   for (const t of Object.keys(TIPOS)) if (TIPOS[t].propio) delete TIPOS[t];
   estado.catalogoPropio.forEach(registrarPropio);
+  estado.norte = NORTES.includes(Number(o.norte)) ? Number(o.norte) : 0;
   if (o.trazo && typeof o.trazo === 'object') estado.trazo = { modo: ['iso', '15', '5', '1'].includes(o.trazo.modo) ? o.trazo.modo : 'iso', plano: PLANOS[o.trazo.plano] ? o.trazo.plano : 'H' };
   estado.components = (o.components || []).filter(c => TIPOS[c.type] && Array.isArray(c.coords));
   estado.consumibles = Array.isArray(o.consumibles) ? o.consumibles : [];
@@ -1761,16 +1784,16 @@ function largoMalla(A, B, t) {
 }
 function rumboActual(t, piv) {
   const A = t.coords[piv], B = t.coords[1 - piv];
-  if (t.libre && t.libre.plano === 'H' && !dirEntre(A, B)) { const v = enPlano('H', B[0] - A[0], B[1] - A[1]); return Math.round(((Math.atan2(v.y, v.x) * 180 / Math.PI) + 360) % 360); }
+  if (t.libre && t.libre.plano === 'H' && !dirEntre(A, B)) { const v = enPlano('H', B[0] - A[0], B[1] - A[1]); return Math.round(gradoBrujula(Math.atan2(v.y, v.x) * 180 / Math.PI)); }
   const D = dirEntre(A, B); if (D && (D.ang === 90 || D.ang === 270)) return null;   // vertical
-  if (D) { const v = enPlano('H', D.d[0], D.d[1]); return Math.round(((Math.atan2(v.y, v.x) * 180 / Math.PI) + 360) % 360); }
+  if (D) { const v = enPlano('H', D.d[0], D.d[1]); return Math.round(gradoBrujula(Math.atan2(v.y, v.x) * 180 / Math.PI)); }
   return null;   // inclinado en un plano vertical
 }
 function girarRamal(t, rumbo) {
   const g = ramalGirable(t); if (!g) { aviso('Este tramo está unido a tubería en los dos extremos: no se puede girar', 'error', 3500); return; }
   const piv = g.pivote, A = t.coords[piv], viejo = t.coords[1 - piv], L = largoMalla(A, viejo, t);
   if (!(L > 1e-6)) return;
-  const ang = ((Number(rumbo) % 360) + 360) % 360, B = desdePlano('H', A, L, ang);
+  const rb = ((Number(rumbo) % 360) + 360) % 360, ang = gradoMalla(rb), B = desdePlano('H', A, L, ang);
   commit(() => {
     for (const o of estado.components) {
       if (o === t || !o.coords) continue;
@@ -1789,7 +1812,7 @@ function girarRamal(t, rumbo) {
       o.giro = mejor; o.salidaAng = angPantalla(A, B);   // la copla sale exactamente en la dirección del ramal
     }
   });
-  aviso(`Ramal girado: rumbo ${ang}° en planta`, 'ok', 2000);
+  aviso(`Ramal girado: rumbo ${rb}° en planta`, 'ok', 2000);
 }
 /* Parte un tramo en P (la longitud manual se reparte en proporción) y devuelve el tramo nuevo P→B */
 function partirTubo(c, P) {
@@ -1876,14 +1899,14 @@ function pedirLongitud(id) {
   abrirModal({
     titulo: `Longitud real del tramo (${f2(pasos).replace(/\.00$/, '')} paso${pasos === 1 ? '' : 's'} de grilla)`,
     html: `<label>Longitud en ${enMM() ? 'milímetros (mm)' : 'metros (m)'} · 0 = piezas pegadas</label><input id="m-long" type="number" step="any" min="0" inputmode="decimal" value="${aUnidad(longitudTubo(c))}">
-           ${pl ? `<label>Ángulo en plano ${pl.nombre} (grados desde ${pl.ref})</label><input id="m-ang" type="number" step="0.1" inputmode="decimal" value="${c.libre.ang}">` : ''}
+           ${pl ? `<label>Ángulo en plano ${planoNombre(c.libre.plano)} (grados desde ${planoRef(c.libre.plano)})</label><input id="m-ang" type="number" step="0.1" inputmode="decimal" value="${angMostrar(c.libre.plano, c.libre.ang)}">` : ''}
            <p>Deje el valor sugerido para usar la escala de la grilla (${fmtLong(estado.escala)} por paso). Escriba la cota medida en campo para fijarla.</p>`,
     alAbrir: () => { const i = $('m-long'); i.focus(); i.select(); },
     alAceptar: () => {
       const v = deUnidad(parseFloat(String($('m-long').value).replace(',', '.')));
       if (v === 0) { c.directo = true; c.lengthManual = false; actualizarTodo(); aviso('Largo 0: tramo accesorio con accesorio (sin tubo)', 'ok', 2500); return; }
       if (!(v > 0)) { aviso('Escriba una longitud (0 si las piezas van pegadas)', 'error'); return false; }
-      if (pl) { const a = parseFloat(String($('m-ang').value).replace(',', '.')); if (isFinite(a)) cambiarAnguloLibre(c, a); }
+      if (pl) { const a = parseFloat(String($('m-ang').value).replace(',', '.')); if (isFinite(a)) cambiarAnguloLibre(c, angGuardar(c.libre.plano, a)); }
       const auto = r3(pasos * estado.escala);
       c.lengthManual = Math.abs(v - auto) > 5e-4; c.length = c.lengthManual ? r3(v) : auto;
       actualizarTodo();
@@ -4360,8 +4383,8 @@ function renderPanelSeleccion() {
     ${c.type === 'pipe' ? `<label>Longitud (${txtUnidad()})${c.lengthManual ? ' · manual' : ' · por grilla'}</label>
       <div style="display:flex;gap:5px"><input data-p="length" type="number" step="any" min="0" inputmode="decimal" value="${aUnidad(longitudTubo(c))}">
       <button class="btn" data-acc="auto" title="Volver a la longitud por grilla">Grilla</button></div>
-      ${c.libre && PLANOS[c.libre.plano] && !dirEntre(c.coords[0], c.coords[1]) ? `<label>Ángulo · plano ${PLANOS[c.libre.plano].nombre} (° desde ${PLANOS[c.libre.plano].ref})</label>
-      <input data-p="angulo" type="number" step="0.1" inputmode="decimal" value="${c.libre.ang}">` : ''}` : ''}
+      ${c.libre && PLANOS[c.libre.plano] && !dirEntre(c.coords[0], c.coords[1]) ? `<label>Ángulo · plano ${planoNombre(c.libre.plano)} (° desde ${planoRef(c.libre.plano)})</label>
+      <input data-p="angulo" type="number" step="0.1" inputmode="decimal" value="${angMostrar(c.libre.plano, c.libre.ang)}">` : ''}` : ''}
     ${c.type === 'pipe' ? `<div style="margin-top:6px;font:600 12px var(--mono);color:${longitudCorte(c) <= 0 ? '#f87171' : 'var(--verde)'}">Corte: ${fmtLong(Math.max(0, longitudCorte(c)))} · descuento acc.: ${fmtLong(descuentoTubo(c))}</div>` : ''}
     ${HANSEN_L[c.type] ? `<label>Conexión al tubo (brida de acople Hansen)${(c.nps === '5"' || c.nps === '6"') && HANSEN_L[c.type].wn ? ' · 5" y 6": extremos para soldar' : ''}</label>
       <select data-p="conex">${[['wn', 'WN / ODS · soldada a tope'], ['sw', 'SW · socket weld'], ['fpt', c.type === 'h_hs2' ? 'FPT · cuerpo roscado' : 'FPT · roscada']].map(([a, t]) => `<option value="${a}"${a === conexHansen(c) ? ' selected' : ''}>${t}</option>`).join('')}</select>` : ''}
@@ -4404,7 +4427,7 @@ $('panel-sel').addEventListener('change', e => {
   } else if (k === 'angulo') {
     const a = parseFloat(String(e.target.value).replace(',', '.'));
     if (!isFinite(a)) { aviso('Ángulo no válido', 'error'); renderPanelSeleccion(); return; }
-    commit(() => cambiarAnguloLibre(c, a));
+    commit(() => cambiarAnguloLibre(c, angGuardar(c.libre.plano, a)));
   } else if (k === 'rumbo') {
     const v = parseFloat(String(e.target.value).replace(',', '.'));
     if (!isFinite(v)) { aviso('Escriba el rumbo en grados (0 a 359)', 'error'); renderPanelSeleccion(); return; }
@@ -4542,7 +4565,7 @@ const PISTAS = {
   select: 'Tocar: seleccione un componente para editarlo',
   pipe: 'Tubería: arrastre, o toque inicio y toque cada punto'
 };
-const pistaTuberia = () => estado.trazo.modo === 'iso' ? PISTAS.pipe : `Tubería libre (${PLANOS[estado.trazo.plano].corto}, cada ${estado.trazo.modo}°)`;
+const pistaTuberia = () => estado.trazo.modo === 'iso' ? PISTAS.pipe : `Tubería libre (${planoCorto(estado.trazo.plano)}, cada ${estado.trazo.modo}°)`;
 function setActiveTool(t) {
   if (trazo) terminarTrazo();
   if (cadena) terminarCadena();
@@ -4566,13 +4589,13 @@ function sincronizarTrazo() {
   $('sel-trazo').value = modo; $('sel-plano').value = plano;
   $('fila-plano').hidden = modo === 'iso'; $('btn-plano').hidden = modo === 'iso';
   $('btn-modo-trazo').textContent = modo === 'iso' ? 'ISO' : `∠${modo}°`;
-  $('btn-plano').textContent = PLANOS[plano].corto;
+  $('btn-plano').textContent = planoCorto(plano); etiquetasPlanos();
   actualizarBarraEstado();
 }
 function ciclarModoTrazo() { estado.trazo.modo = MODOS_TRAZO[(MODOS_TRAZO.indexOf(estado.trazo.modo) + 1) % MODOS_TRAZO.length]; sincronizarTrazo(); guardarLocal();
-  aviso(estado.trazo.modo === 'iso' ? 'Trazo ISO: ejes 30° / 90° / 150°' : `Trazo libre cada ${estado.trazo.modo}° en ${PLANOS[estado.trazo.plano].corto}`); }
+  aviso(estado.trazo.modo === 'iso' ? 'Trazo ISO: ejes 30° / 90° / 150°' : `Trazo libre cada ${estado.trazo.modo}° en ${planoCorto(estado.trazo.plano)}`); }
 function ciclarPlano() { const k = Object.keys(PLANOS); estado.trazo.plano = k[(k.indexOf(estado.trazo.plano) + 1) % k.length]; sincronizarTrazo(); guardarLocal();
-  aviso(`Ángulo libre en ${PLANOS[estado.trazo.plano].corto} (${PLANOS[estado.trazo.plano].nombre})`); }
+  aviso(`Ángulo libre en ${planoCorto(estado.trazo.plano)} (${planoNombre(estado.trazo.plano)})`); }
 $('sel-trazo').addEventListener('change', () => { estado.trazo.modo = $('sel-trazo').value; sincronizarTrazo(); guardarLocal(); });
 $('sel-plano').addEventListener('change', () => { estado.trazo.plano = $('sel-plano').value; sincronizarTrazo(); guardarLocal(); });
 function terminarTrazo() { trazo = null; limpiarGuia(); actualizarHUD(null, 0, false); actualizarBarraEstado(); }
@@ -4758,6 +4781,7 @@ function pintarCabecera() {
   document.querySelectorAll('[data-h]').forEach(i => { i.value = estado.cabecera[i.dataset.h] ?? ''; });
   $('sel-unidad').value = estado.unidad;
   $('sel-cotas').value = estado.cotas; $('chk-descontar').checked = estado.descontar;
+  if ($('sel-norte')) { $('sel-norte').value = String(estado.norte || 0); pintarNorte(); etiquetasPlanos(); }
   $('in-apertura').value = estado.apertura; $('in-sepsw').value = estado.sepSW;
   $('lbl-unidad-paso').textContent = txtUnidad();
   $('grid-scale').step = enMM() ? '50' : '0.05';
@@ -4811,6 +4835,10 @@ $('spec-mat').addEventListener('change', () => {
   });
 });
 $('sel-cotas').addEventListener('change', () => { estado.cotas = $('sel-cotas').value; actualizarTodo(); });
+$('sel-norte').addEventListener('change', () => {
+  estado.norte = Number($('sel-norte').value) || 0; pintarNorte(); etiquetasPlanos(); sincronizarTrazo(); actualizarTodo();
+  aviso('Norte del isométrico girado: el dibujo no cambia, solo las direcciones (N, E, S, O) y los rumbos', 'ok', 3500);
+});
 /* ocultar cotas y notas: solo cambia la vista; se recuerda en este equipo */
 const VISTA_CLAVE = 'indimon_vista_v49';
 const vistaGuardada = (() => { try { return JSON.parse(localStorage.getItem(VISTA_CLAVE)) || {}; } catch (_) { return {}; } })();
@@ -4901,7 +4929,7 @@ function exportToExcel() {
     .concat([...estado.components].filter(c => !TIPOS[c.type].noBOM).sort((a, b) => (a.type === 'weld') - (b.type === 'weld') || (a.type === 'weld' ? numW.get(a.id) - numW.get(b.id) : 0)).map(c => [c.type === 'weld' ? `W${numW.get(c.id)}` : c.type === 'pipe' ? `T${++nT}` : '', c.category, TIPOS[c.type].corto, c.nps, c.npsRed || '', c.schedule,
       c.type === 'pipe' ? aUnidad(longitudTubo(c)) : '', c.type === 'pipe' ? aUnidad(descuentoTubo(c)) : (largoAccesorio(c) ? aUnidad(largoAccesorio(c)) : ''),
       c.type === 'pipe' ? aUnidad(Math.max(0, longitudCorte(c))) : '', c.type === 'pipe' ? (c.lengthManual ? 'SÍ' : 'NO') : '',
-      c.libre && PLANOS[c.libre.plano] && !dirEntre(c.coords[0], c.coords[1]) ? `${anguloAgudo(c)}° · ${PLANOS[c.libre.plano].corto}` : '',
+      c.libre && PLANOS[c.libre.plano] && !dirEntre(c.coords[0], c.coords[1]) ? `${anguloAgudo(c)}° · ${planoCorto(c.libre.plano)}` : '',
       c.pendiente ? `${c.pendiente.valor}% hacia el ${c.pendiente.haciaFin === false ? 'inicio' : 'final'}` : '',
       c.type === 'pipe' || c.type === 'weld' || TIPOS[c.type].modo === 'equipo' ? '' : tipoUnion(c),
       descripcion(c), c.coords.map(P => `[${P[0]}, ${P[1]}]`).join(' → '), c.traz?.colada || '', c.traz?.rep || '', c.traz?.cert || '']));
