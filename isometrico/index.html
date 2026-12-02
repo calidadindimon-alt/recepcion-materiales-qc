@@ -797,8 +797,8 @@ const esLongitud = u => u === 'ML' || u === 'm' || u === 'PIE';
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v66';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-09T17:00';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v67';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-10T17:00';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -821,7 +821,7 @@ const estado = {
   qc: {}                // datos de calidad para QC-F-004 / QC-F-015 (WPS, PQR, lugar, reporte, contrato, equipo, TAG, firmas…)
 };
 let historial = [], rehacerPila = [];
-let herramienta = 'pipe', rotacionActual = 30, seleccion = null, zoom = 1;
+let herramienta = 'select', rotacionActual = 30, seleccion = null, zoom = 1;
 let trazo = null;            // trazado de tubería en curso
 const barraElegida = { nps: false, spec: false };   // el usuario eligió en la barra un valor para lo nuevo
 let ultimoBOM = [];
@@ -4007,7 +4007,7 @@ function prepararLineaAbierta() {
 }
 async function abrirLineaGuardada(L) {
   await guardarLineaBD(); await refrescarCacheLineas();
-  aplicarProyecto(L.datos); estado.lineaId = L.id; prepararLineaAbierta();
+  aplicarProyecto(L.datos); estado.lineaId = L.id; prepararLineaAbierta(); setActiveTool('select');
   aviso(`Abierta: ${L.obra} · ${L.linea || '(sin número)'}`, 'ok');
 }
 /* línea vacía en la misma obra: conserva cliente, proyecto y datos de calidad */
@@ -5521,7 +5521,7 @@ function sincronizarSelectores() {
   if (!estado.cabecera.fecha) estado.cabecera.fecha = hoyISO();
   sincronizarSelectores(); pintarCabecera(); construirCatalogo(); sincronizarTrazo();
   prepararLienzo();
-  setActiveTool('pipe');
+  setActiveTool('select');   // al abrir la app: Tocar (no dibuja tuberías sin querer)
   actualizarTodo();
   if (window.innerWidth <= 760) enfocarLienzo(); else fitSheetToScreen();
   iniciarTrazabilidad();
