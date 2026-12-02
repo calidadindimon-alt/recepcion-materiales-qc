@@ -797,8 +797,8 @@ const esLongitud = u => u === 'ML' || u === 'm' || u === 'PIE';
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v65';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-08T17:00';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v66';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-09T17:00';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -5222,10 +5222,14 @@ function clearCanvas() {
 }
 function nuevoPlano() {
   toggleSidebar(false);
-  abrirModal({ titulo: '¿Empezar un plano nuevo?', html: '<p>Se conservan cliente, proyecto y firmas; se limpian el dibujo, la línea, el consecutivo y el BOM. Guarde antes el proyecto si lo necesita.</p>',
-    okTxt: 'Nuevo plano', alAceptar: () => {
+  abrirModal({ titulo: '¿Empezar un plano nuevo?', html: '<p>Se conservan cliente, proyecto y firmas; se limpian el dibujo, la línea, el consecutivo y el BOM. La línea actual queda guardada como está y el plano nuevo es una línea aparte.</p>',
+    okTxt: 'Nuevo plano', alAceptar: async () => {
       terminarTrazo();
+      /* la línea actual queda guardada y el plano nuevo recibe su propio identificador (si no, se guardaría encima de la anterior) */
+      await guardarLineaBD();
+      estado.lineaId = null;
       commit(() => { estado.components = []; estado.consumibles = []; estado.ajustes = {}; seleccion = null; });
+      historial.length = 0; rehacerPila.length = 0;   // deshacer no debe traer el dibujo de la otra línea a esta
       Object.assign(estado.cabecera, { linea: '', consecutivo: '', notas: '', fecha: hoyISO(), pagina: '1', paginas: '1' });
       pintarCabecera(); guardarLocal();
     } });
