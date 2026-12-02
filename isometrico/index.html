@@ -797,8 +797,8 @@ const esLongitud = u => u === 'ML' || u === 'm' || u === 'PIE';
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v67';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-10T17:00';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v68';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-11T17:00';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -3679,7 +3679,7 @@ async function guardarLineaBD(forzar) {
   for (const c of estado.components) if (c.type === 'cont' && c.destino) { const d = cacheLineas.find(x => x.id === c.destino); if (d) c.destinoTxt = d.linea; }   // nombre vigente para otros equipos
   const cab = estado.cabecera, L = { id: estado.lineaId, obra: (cab.proyecto || '').trim() || 'SIN OBRA', linea: (cab.linea || '').trim(), datos: JSON.parse(JSON.stringify(estado)), bom: bomResumen(), numJ: numJuntas(), actualizado: new Date().toISOString(), por: nube.perfil ? nube.perfil.nombre : '' };
   /* sin cambios respecto a lo guardado en este equipo: no se guarda ni se sube (abrir la app o un panel no debe subir una copia vieja) */
-  try { const prev = await bdOp('lineas', 'readonly', st => st.get(L.id)); if (prev && prev.obra === L.obra && prev.linea === L.linea && JSON.stringify(prev.datos) === JSON.stringify(L.datos)) return; } catch (_) { }
+  try { const prev = await bdOp('lineas', 'readonly', st => st.get(L.id)); if (prev && prev.obra === L.obra && prev.linea === L.linea && JSON.stringify(prev.datos) === JSON.stringify(L.datos)) return; if (prev && prev.base) L.base = prev.base; } catch (_) { }
   try { await ponerLinea(L); } catch (_) { /* sin base local: la línea sigue guardada en localStorage */ }
   subirLineaNube(L);
 }
@@ -4399,6 +4399,13 @@ function subirSiFalta(L) {
   return ref.get().then(d => { if (d.exists) return false;
     return ref.set(datosLineaNube(L)).then(() => { respaldoSupabase([L.id]); return true; }); }).catch(() => false);
 }
+/* versión de la nube de la que parte la copia de cada línea en este equipo («base»): si la nube cambió después, esta copia no se sube */
+const subidaMem = new Map();
+const cambioEnNube = (id, base, remoto) => { const b = [base || '', subidaMem.get(id) || ''].sort().pop(); return !b || String(remoto) > b; };
+async function marcarBase(id, act) {
+  subidaMem.set(id, act);
+  try { await bdOp('lineas', 'readwrite', st => { const q = st.get(id); q.onsuccess = () => { const r = q.result; if (r && String(r.base || '') < act) { r.base = act; st.put(r); } }; }); } catch (_) { }
+}
 function subirLineaNube(L) {
   if (!nube.activa || !nube.db || !nube.perfil) return;
   if (!obraPermitida(L.obra)) { avisoObraNoAsignada(L.obra); return; }
@@ -4409,7 +4416,13 @@ function subirLineaNube(L) {
     /* si el administrador ya borró la línea en la nube, no se revive: se cierra en este equipo (salvo al restaurarla a propósito) */
     (L.restaurar ? Promise.resolve(null) : ref.get().catch(() => null)).then(d => {
       if (d && d.exists && d.data().borrada) { cerrarLineaBorrada(L.id, L.linea); return; }
-      return ref.set(datosLineaNube(L)).then(() => respaldoSupabase([L.id]));
+      const rem = d && d.exists ? d.data() : null;
+      if (!L.restaurar && !d) return;   // sin poder leer la nube no se sube a ciegas: se sube en la próxima sincronización
+      if (rem && !L.restaurar && rem.actualizado && rem.actualizado !== L.actualizado && cambioEnNube(L.id, L.base, rem.actualizado)) {
+        /* otro equipo guardó una versión más nueva que la que tenía este equipo: no se pisa; se trae la de la nube */
+        return bajarLineasNube();
+      }
+      return ref.set(datosLineaNube(L)).then(() => { marcarBase(L.id, L.actualizado); respaldoSupabase([L.id]); });
     }).catch(e => aviso('No se pudo subir la línea a la nube: ' + (e.code || e.message), 'error', 4000));
   }, 1500));
 }
@@ -4487,14 +4500,17 @@ async function bajarLineasNube() {
   for (const r of remotas) {
     const loc = locales.get(r.id);
     if (r.borrada) { if (r.id === estado.lineaId) { await cerrarLineaBorrada(r.id, r.linea); n++; } else if (loc) { await borrarLineaLocal(r.id); n++; } continue; }
-    if (loc && String(loc.actualizado || '') >= String(r.actualizado || '')) {
-      /* cambios hechos en este equipo después de la versión de la nube (p. ej. sin señal): se suben */
-      if (String(loc.actualizado || '') > String(r.actualizado || '') && loc.datos && obraPermitida(loc.obra)) subirLineaNube(loc);
+    const enSincronia = loc && String(loc.actualizado || '') === String(r.actualizado || '');
+    if (enSincronia) { if (!loc.base) await marcarBase(r.id, r.actualizado); continue; }
+    if (loc && String(loc.actualizado || '') > String(r.actualizado || '') && !cambioEnNube(r.id, loc.base, r.actualizado)) {
+      /* cambios hechos en este equipo sobre la versión actual de la nube (p. ej. sin señal): se suben */
+      if (loc.datos && obraPermitida(loc.obra)) subirLineaNube(loc);
       continue;
     }
+    /* si no, la nube cambió después de la copia de este equipo (o la copia es vieja): gana la nube */
     let datos; try { datos = JSON.parse(r.datos); } catch (_) { continue; }
     let bom = null, numJ = null; try { bom = r.bom ? JSON.parse(r.bom) : null; numJ = r.numJ ? JSON.parse(r.numJ) : null; } catch (_) { /* se recalculan */ }
-    await bdOp('lineas', 'readwrite', s => s.put({ id: r.id, obra: r.obra, linea: r.linea, datos, bom, numJ, actualizado: r.actualizado, por: r.porNombre || r.por }));
+    await bdOp('lineas', 'readwrite', s => s.put({ id: r.id, obra: r.obra, linea: r.linea, datos, bom, numJ, actualizado: r.actualizado, base: r.actualizado, por: r.porNombre || r.por }));
     /* la línea abierta en este equipo es más vieja que la de la nube: se cambia por la de la nube (si no, al guardar pisaría lo de otro equipo) */
     if (r.id === estado.lineaId) {
       aplicarProyecto(JSON.parse(JSON.stringify(datos))); estado.lineaId = r.id; seleccion = null;
