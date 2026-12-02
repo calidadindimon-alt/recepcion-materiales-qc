@@ -336,6 +336,7 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
           <h3>1. Control y trazado</h3>
           <div class="rejilla" id="herr-control"></div>
           <div class="fila-opc"><span>Unidad de cotas</span><select id="sel-unidad" class="sel" style="min-height:30px;padding:3px 6px;color:var(--cian)"><option value="mm">Milímetros (mm)</option><option value="m">Metros (m)</option></select></div>
+          <div class="fila-opc"><span>Tubería en el listado</span><select id="sel-unitubo" class="sel" style="min-height:30px;padding:3px 6px;color:var(--cian)"><option value="ML">Metros lineales (ML)</option><option value="PIE">Pies (PIE)</option></select></div>
           <div class="fila-opc"><span>Paso de grilla (<b id="lbl-unidad-paso">mm</b>)</span><input id="grid-scale" type="number" step="any" min="0.001" value="500" inputmode="decimal"></div>
           <label class="fila-opc"><span>Confirmar longitud al trazar</span><input type="checkbox" id="chk-manual-len" checked></label>
           <div class="fila-opc"><span>Cotas del plano</span><select id="sel-cotas" class="sel" style="color:var(--cian)">
@@ -790,12 +791,14 @@ const CONSUMIBLES = [
   ['CINTA TEFLÓN 3/4"', 'UND'],
   ['PINTURA ANTICORROSIVA (PRIMER + ACABADO)', 'GLB']
 ];
-const UNIDADES = ['ML', 'm', 'UND', 'GLB', 'KG', 'JGO'];
+const UNIDADES = ['ML', 'm', 'PIE', 'UND', 'GLB', 'KG', 'JGO'];
+const M_A_PIE = 3.28084;
+const esLongitud = u => u === 'ML' || u === 'm' || u === 'PIE';
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v64';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-07T17:00';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v65';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-08T17:00';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -806,6 +809,7 @@ const estado = {
   ajustes: {},          // ajustes manuales de cantidad en el BOM, por clave de grupo
   catalogoPropio: [],   // ítems agregados por el usuario: { id, nombre, cat, simbolo, desc, uni }
   cotas: 'ambas',       // texto de cotas: 'cc' (centro a centro), 'corte' o 'ambas'
+  uniTubo: 'ML',        // unidad de la tubería en el listado de materiales: 'ML' (metros) o 'PIE' (pies)
   descontar: true,      // el BOM suma longitud de corte (descontando accesorios), no centro a centro
   apertura: 1.6,        // apertura de raíz en juntas a tope BW (mm)
   sepSW: 1.6,           // separación entre tubo y fondo del socket antes de soldar SW (mm)
@@ -1792,6 +1796,7 @@ function aplicarProyecto(o) {
   estado.unidad = o.unidad === 'm' ? 'm' : 'mm';
   estado.cotas = ['cc', 'corte', 'ambas'].includes(o.cotas) ? o.cotas : 'ambas';
   estado.descontar = o.descontar !== false;
+  estado.uniTubo = o.uniTubo === 'PIE' ? 'PIE' : 'ML';
   estado.qc = o.qc && typeof o.qc === 'object' ? o.qc : {};
   estado.lineaId = typeof o.lineaId === 'string' ? o.lineaId : null;
   estado.apertura = Number(o.apertura) >= 0 ? Number(o.apertura) : 1.6;
@@ -2575,9 +2580,10 @@ function calcularBOM() {
   const grupos = new Map();
   for (const c of estado.components) {
     if (TIPOS[c.type].noBOM || (c.directo && !nipleDe(c))) continue;
-    const T = TIPOS[c.type], key = [c.type, c.nps, c.npsRed || '', c.schedule, c.ref || '', c.tag || '', c.junta || ''].join('|');
-    const g = grupos.get(key) || { key, orden: T.orden, nps: npsNum(c.nps), uni: c.type === 'pipe' ? 'ML' : (T.uni || 'UND'), desc: descripcion(c), cant: 0 };
-    g.cant += c.type === 'pipe' ? (estado.descontar ? Math.max(0, longitudCorte(c)) : longitudTubo(c)) : 1;
+    const T = TIPOS[c.type], pie = c.type === 'pipe' && estado.uniTubo === 'PIE';
+    const key = [c.type, c.nps, c.npsRed || '', c.schedule, c.ref || '', c.tag || '', c.junta || ''].join('|') + (pie ? '|PIE' : '');   // el ajuste manual en pies no se mezcla con el de metros
+    const g = grupos.get(key) || { key, orden: T.orden, nps: npsNum(c.nps), uni: c.type === 'pipe' ? estado.uniTubo : (T.uni || 'UND'), desc: descripcion(c), cant: 0 };
+    g.cant += c.type === 'pipe' ? (estado.descontar ? Math.max(0, longitudCorte(c)) : longitudTubo(c)) * (pie ? M_A_PIE : 1) : 1;
     grupos.set(key, g);
   }
   for (const x of padsRefuerzo()) {
@@ -2586,7 +2592,7 @@ function calcularBOM() {
   }
   const filas = [...grupos.values()].sort((a, b) => a.orden - b.orden || b.nps - a.nps || a.desc.localeCompare(b.desc));
   for (const f of filas) {
-    f.calc = f.uni === 'ML' ? r2(f.cant) : f.cant;
+    f.calc = esLongitud(f.uni) ? r2(f.cant) : f.cant;
     f.ajustado = estado.ajustes[f.key] != null;
     f.cant = f.ajustado ? estado.ajustes[f.key] : f.calc;
   }
@@ -2599,7 +2605,8 @@ function numJuntas() { try { return Object.fromEntries(numeracionSoldaduras()); 
 function bomResumen() {
   try {
     return calcularBOM().map(f => { const [tipo, nps, npsRed, spec] = f.consumible ? ['consumible', '', '', ''] : f.key.split('|');
-      return { tipo, nps: nps || '', npsRed: npsRed || '', spec: spec || '', uni: f.uni, desc: f.desc, cant: f.cant }; });
+      const pie = f.uni === 'PIE' && !f.consumible;   // el tablero de obra suma metros: la tubería en pies se guarda convertida
+      return { tipo, nps: nps || '', npsRed: npsRed || '', spec: spec || '', uni: pie ? 'ML' : f.uni, desc: f.desc, cant: pie ? r2(Number(f.cant) / M_A_PIE) : f.cant }; });
   } catch (_) { return null; }
 }
 function renderBOM(filas) {
@@ -2612,7 +2619,7 @@ function renderBOM(filas) {
   $('bom-cols').innerHTML = cols.map(col => {
     const cuerpo = col.map(f => {
       n++;
-      const cant = f.uni === 'ML' || f.uni === 'm' ? f2(f.cant) : String(f.cant);
+      const cant = esLongitud(f.uni) ? f2(f.cant) : String(f.cant);
       if (f.consumible) return `<tr data-key="${esc(f.key)}"><td class="c">${n}</td>
         <td class="c"><select data-cons="uni" aria-label="Unidad">${UNIDADES.map(u => `<option${u === f.uni ? ' selected' : ''}>${u}</option>`).join('')}</select></td>
         <td><div style="display:flex;height:100%"><input data-cons="desc" value="${esc(f.desc)}" aria-label="Descripción"><button class="quitar no-print" data-quitar="${f.id}" title="Quitar consumible">×</button></div></td>
@@ -5113,7 +5120,7 @@ document.addEventListener('keydown', e => {
 /* ---------- 16. Rótulo (cabecera) reactivo ---------- */
 function pintarCabecera() {
   document.querySelectorAll('[data-h]').forEach(i => { i.value = estado.cabecera[i.dataset.h] ?? ''; });
-  $('sel-unidad').value = estado.unidad;
+  $('sel-unidad').value = estado.unidad; $('sel-unitubo').value = estado.uniTubo || 'ML';
   $('sel-cotas').value = estado.cotas; $('chk-descontar').checked = estado.descontar;
   if ($('sel-norte')) { $('sel-norte').value = String(estado.norte || 0); pintarNorte(); etiquetasPlanos(); }
   if ($('sel-estilo-cota')) { $('sel-estilo-cota').value = estado.estiloCota || 'flecha'; $('sel-tam-cota').value = estado.tamCota || 'normal'; aplicarTamCota(); }
@@ -5193,6 +5200,7 @@ for (const [id, k] of [['in-apertura', 'apertura'], ['in-sepsw', 'sepSW']])
     estado[k] = v; pintarCabecera(); actualizarTodo();
   });
 $('chk-descontar').addEventListener('change', () => { estado.descontar = $('chk-descontar').checked; actualizarTodo(); });
+$('sel-unitubo').addEventListener('change', () => { estado.uniTubo = $('sel-unitubo').value === 'PIE' ? 'PIE' : 'ML'; actualizarTodo(); guardarLocal(); });
 $('sel-unidad').addEventListener('change', () => {
   estado.unidad = $('sel-unidad').value === 'm' ? 'm' : 'mm';
   pintarCabecera(); actualizarTodo();
@@ -5252,7 +5260,7 @@ $('in-proyecto').addEventListener('change', async e => {
 
 /* ---------- 18. Exportación: Excel (.xlsx), PDF A3 y app .html ---------- */
 function exportToExcel() {
-  const cab = estado.cabecera, esML = u => u === 'ML' || u === 'm';
+  const cab = estado.cabecera, esML = esLongitud;
   const fecha = /^\d{4}-\d{2}-\d{2}$/.test(cab.fecha || '') ? cab.fecha.split('-').reverse().join('/') : (cab.fecha || '');
   const numW = numeracionSoldaduras();
   const filasBOM = ultimoBOM.map((f, i) => [i + 1, f.uni, f.desc, Number(esML(f.uni) ? r2(f.cant) : f.cant)]);
@@ -5260,7 +5268,7 @@ function exportToExcel() {
     ['DIÁMETRO NOMINAL (NPS)', cab.nps], ['ESPECIFICACIÓN DE MATERIAL', cab.spec], ['ESCALA', `S/E · 1 paso de grilla = ${fmtLong(estado.escala)}`],
     ['FLUIDO / SERVICIO · PRUEBA', cab.servicio], ['ELABORÓ', cab.elaboro], ['REVISÓ', cab.reviso], ['APROBÓ', cab.aprobo], ['NOTAS / OBSERVACIONES', cab.notas],
     ['JUNTAS', `BW: apertura de raíz ${estado.apertura} mm, bisel simple 37,5° ± 2,5° hasta 22 mm de espesor y bisel compuesto en espesores mayores (ASME B16.25) · SW: separación ${estado.sepSW} mm entre tubo y fondo del socket antes de soldar`]];
-  const totML = r2(ultimoBOM.filter(f => f.uni === 'ML' && !f.consumible).reduce((s, f) => s + Number(f.cant || 0), 0));
+  const uT = estado.uniTubo, totML = r2(ultimoBOM.filter(f => f.uni === uT && !f.consumible && f.key.startsWith('pipe|')).reduce((s, f) => s + Number(f.cant || 0), 0));
   const nJuntas = estado.components.filter(c => c.type === 'weld').length;
   let nT = 0;
   const detalle = [['MARCA', 'CATEGORÍA', 'TIPO', 'NPS', 'NPS MENOR', 'ESPECIFICACIÓN', `CENTRO-CENTRO (${txtUnidad()})`, `DESCUENTO / LARGO ACC. (${txtUnidad()})`, `LONG. CORTE (${txtUnidad()})`, 'LONG. MANUAL', 'ÁNGULO / PLANO', 'PENDIENTE', 'UNIÓN', 'DESCRIPCIÓN', 'COORDENADAS RED [p,q]', 'COLADA', 'REPORTE RECEPCIÓN', 'CERTIFICADO']]
@@ -5287,7 +5295,7 @@ function exportToExcel() {
   const fEnc = aoa.length; aoa.push(['ITEM', 'UNI', 'DESCRIPCIÓN TÉCNICA', 'CANTIDAD']);
   const fDat = aoa.length; filasBOM.forEach(f => aoa.push(f));
   aoa.push([]);
-  const fTot = aoa.length; aoa.push(['', '', estado.descontar ? 'TOTAL TUBERÍA (ML, LONGITUD DE CORTE)' : 'TOTAL TUBERÍA (ML, CENTRO A CENTRO)', totML], ['', '', 'TOTAL JUNTAS SOLDADAS (END)', nJuntas]);
+  const fTot = aoa.length; aoa.push(['', '', `TOTAL TUBERÍA (${uT === 'PIE' ? 'PIES' : 'ML'}, ${estado.descontar ? 'LONGITUD DE CORTE' : 'CENTRO A CENTRO'})`, totML], ['', '', 'TOTAL JUNTAS SOLDADAS (END)', nJuntas]);
   aoa.push([]); const fPie = aoa.length; aoa.push([`Generado con INDIMON CAD ${APP_VERSION} · ${new Date().toLocaleString('es-CO')}`]);
   const ws = XLSX.utils.aoa_to_sheet(aoa), merges = [];
   const linea = { style: 'thin', color: { rgb: '000000' } }, borde = { top: linea, bottom: linea, left: linea, right: linea };
