@@ -12,8 +12,10 @@ service cloud.firestore {
       allow read: if admin() || (request.auth != null && request.auth.uid == uid);
       allow update, delete: if admin();
       // el dueño crea su propio perfil de administrador la primera vez; los demás los crea el administrador
+      // exige correo verificado: sin esto, cualquiera que registre ese correo antes que el dueño se haría admin
       allow create: if admin() || (request.auth != null && request.auth.uid == uid
         && request.auth.token.email == 'calidadindimon@gmail.com'
+        && request.auth.token.email_verified == true
         && request.resource.data.rol == 'admin');
     }
     // reglas de metros (ML por accesorio, redondeo): las leen todos; tarifas en pesos: solo el administrador
@@ -26,7 +28,10 @@ service cloud.firestore {
     }
     match /lineas/{id} {
       allow read: if admin() || (resource != null && asignada(resource.data.obraId));
-      allow create, update: if admin() || asignada(request.resource.data.obraId);
+      allow create: if admin() || asignada(request.resource.data.obraId);
+      // al editar, el técnico debe tener asignada la obra actual de la línea y no puede moverla a otra
+      allow update: if admin() || (asignada(resource.data.obraId)
+        && request.resource.data.obraId == resource.data.obraId);
       allow delete: if admin();
     }
   }

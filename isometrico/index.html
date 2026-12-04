@@ -829,6 +829,8 @@ let ultimoBOM = [];
 const $ = id => document.getElementById(id);
 const svg = $('iso-svg'), vp = $('viewport'), hoja = $('a3-container'), envoltura = $('a3-wrapper');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/* Solo enlaces https (certificados en SharePoint/OneDrive): bloquea javascript:, data:, etc. */
+const urlSegura = u => { try { const x = new URL(String(u || '')); return x.protocol === 'https:' ? x.href : ''; } catch (e) { return ''; } };
 const nuevoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const r2 = n => Math.round(n * 100) / 100;
 const r3 = n => Math.round(n * 1000) / 1000;
@@ -1515,7 +1517,7 @@ function renderLienzo() {
           etiquetas.push({ texto: txt, clase: 'angl', w: txt.length * 5.6 + 3, h: 11, rot: 0, cand, prio: 2 });
         }
       }
-      tubos += `<g class="cmp${sel}" data-id="${c.id}"><line class="hit" x1="${A.x}" y1="${A.y}" x2="${B.x}" y2="${B.y}" stroke-width="14"/>
+      tubos += `<g class="cmp${sel}" data-id="${esc(c.id)}"><line class="hit" x1="${A.x}" y1="${A.y}" x2="${B.x}" y2="${B.y}" stroke-width="14"/>
         <line class="tubo" x1="${A.x}" y1="${A.y}" x2="${B.x}" y2="${B.y}" stroke="#000" stroke-width="3" stroke-linecap="round"/></g>`;
       const ang = angPantalla(c.coords[0], c.coords[1]), r = ang * Math.PI / 180, Lpx = Math.hypot(B.x - A.x, B.y - A.y);
       const e = { x: Math.cos(r), y: -Math.sin(r) };
@@ -1572,7 +1574,7 @@ function renderLienzo() {
     if (T.modo === 'continua') { simbolos += `<g class="ann-nota">${dibujoContinua(c, P, sel)}</g>`; continue; }
     if (T.modo === 'equipo') {
       const u = unitAng(c.rotation), d = T.off || 30, C = { x: P.x + u.x * d, y: P.y + u.y * d };
-      simbolos += `<g class="cmp${sel}" data-id="${c.id}"><line x1="${P.x}" y1="${P.y}" x2="${C.x.toFixed(1)}" y2="${C.y.toFixed(1)}" stroke="#000" stroke-width="3"/>
+      simbolos += `<g class="cmp${sel}" data-id="${esc(c.id)}"><line x1="${P.x}" y1="${P.y}" x2="${C.x.toFixed(1)}" y2="${C.y.toFixed(1)}" stroke="#000" stroke-width="3"/>
         <circle cx="${P.x}" cy="${P.y}" r="2.6" fill="#000"/><g transform="translate(${C.x.toFixed(1)} ${C.y.toFixed(1)})"><rect class="hit" x="-30" y="-30" width="60" height="60"/>${SIM[dib] || ''}</g></g>`;
       if (c.tag) {
         const cand = [];
@@ -1583,7 +1585,7 @@ function renderLienzo() {
     }
     if (c.type === 'weld') {
       const ej = estadoJunta(c);
-      simbolos += `<g class="cmp${sel} jt-${ej}" data-id="${c.id}"><circle class="hit" cx="${P.x}" cy="${P.y}" r="11"/>
+      simbolos += `<g class="cmp${sel} jt-${ej}" data-id="${esc(c.id)}"><circle class="hit" cx="${P.x}" cy="${P.y}" r="11"/>
         <circle class="pt" cx="${P.x}" cy="${P.y}" r="4.2" fill="#000" stroke="#fff" stroke-width="1"/></g>`;
       const texto = etiquetaJ(numW.get(c.id) || '?', (c.reps || []).length), w = texto.length * 5.8 + 3, h = 11, cand = [];
       for (const d of [8, 14, 21, 29]) for (const k of [1, 3, 7, 5, 2, 6, 0, 4]) {
@@ -1599,7 +1601,7 @@ function renderLienzo() {
       for (const d of [18, 24, 31]) for (const k of [2, 6, 1, 3, 5, 7, 0, 4]) { const a = k * Math.PI / 4; cand.push({ x: P.x + Math.cos(a) * d, y: P.y - Math.sin(a) * d }); }
       etiquetas.push({ texto: tag, clase: 'angl', w: 22, h: 11, rot: 0, cand, prio: 3 });
     }
-    simbolos += `<g class="cmp${sel}" data-id="${c.id}" transform="${matrizSimbolo(c.rotation, P, c.giro, salidaPieza(c))}">
+    simbolos += `<g class="cmp${sel}" data-id="${esc(c.id)}" transform="${matrizSimbolo(c.rotation, P, c.giro, salidaPieza(c))}">
       <rect class="hit" x="-14" y="-16" width="28" height="28"/>${SIM[dib] || SIM.coupling}</g>`;
   }
   etiquetas.sort((a, b) => a.prio - b.prio);
@@ -1667,7 +1669,7 @@ function dibujoContinua(c, P, sel) {
   const x0 = K.x + sx * 10, y0 = sy > 0 ? K.y + 4 : K.y - (lin.length - 1) * 13 - 2;
   const corte = `M${(Q.x + n.x * 7).toFixed(1)} ${(Q.y + n.y * 7).toFixed(1)}Q${(Q.x + u.x * 6).toFixed(1)} ${(Q.y + u.y * 6).toFixed(1)} ${(Q.x - n.x * 7).toFixed(1)} ${(Q.y - n.y * 7).toFixed(1)}`;
   const ang = Math.atan2(K.y - P.y, K.x - P.x), fl = (d, a) => `${(P.x + Math.cos(ang + a) * d).toFixed(1)},${(P.y + Math.sin(ang + a) * d).toFixed(1)}`;
-  return `<g class="cmp${sel}" data-id="${c.id}"><rect class="hit" x="${Math.min(P.x, Q.x) - 8}" y="${Math.min(P.y, Q.y) - 8}" width="${Math.abs(Q.x - P.x) + 16}" height="${Math.abs(Q.y - P.y) + 16}"/>
+  return `<g class="cmp${sel}" data-id="${esc(c.id)}"><rect class="hit" x="${Math.min(P.x, Q.x) - 8}" y="${Math.min(P.y, Q.y) - 8}" width="${Math.abs(Q.x - P.x) + 16}" height="${Math.abs(Q.y - P.y) + 16}"/>
     <line x1="${P.x}" y1="${P.y}" x2="${Q.x.toFixed(1)}" y2="${Q.y.toFixed(1)}" stroke="#000" stroke-width="1.2" stroke-dasharray="4 3"/><path d="${corte}" fill="none" stroke="#000" stroke-width="1.2"/>
     <circle cx="${P.x}" cy="${P.y}" r="2.6" fill="#000"/>
     <polyline points="${P.x},${P.y} ${K.x.toFixed(1)},${K.y.toFixed(1)} ${(K.x + sx * 8).toFixed(1)},${K.y.toFixed(1)}" fill="none" stroke="#000" stroke-width="1"/>
@@ -1725,7 +1727,7 @@ function simboloNodo(c, P, sel) {
   } else {
     cuerpo = `<path d="M${fin[0].x.toFixed(1)} ${fin[0].y.toFixed(1)}L${fin[1].x.toFixed(1)} ${fin[1].y.toFixed(1)}${fin.slice(2).map(q => `M${P.x} ${P.y}L${q.x.toFixed(1)} ${q.y.toFixed(1)}`).join('')}" fill="none" stroke="#000" stroke-width="5.5"/>`;
   }
-  return `<g class="cmp${sel}" data-id="${c.id}"><circle class="hit" cx="${P.x}" cy="${P.y}" r="13"/>${cuerpo}${fin.map(punto).join('')}</g>`;
+  return `<g class="cmp${sel}" data-id="${esc(c.id)}"><circle class="hit" cx="${P.x}" cy="${P.y}" r="13"/>${cuerpo}${fin.map(punto).join('')}</g>`;
 }
 
 /* ---------- 8. Guías visuales (fantasma de trazado e indicador de imán) ---------- */
@@ -1790,6 +1792,15 @@ function cargarLocal() {
     if (o && Array.isArray(o.components)) aplicarProyecto(o);
   } catch (e) { /* borrador dañado: se ignora */ }
 }
+/* Un proyecto puede venir de un archivo importado o de la nube: se descartan piezas con id o
+   coordenadas fuera de formato, para que nada ajeno termine interpretado como HTML/SVG. */
+const ID_SEGURO = /^[A-Za-z0-9_-]{1,64}$/;
+function componenteValido(c) {
+  if (!c || typeof c !== 'object' || !TIPOS[c.type] || typeof c.id !== 'string' || !ID_SEGURO.test(c.id) || !Array.isArray(c.coords)) return false;
+  if (!c.coords.every(p => Array.isArray(p) && p.every(v => v !== null && v !== '' && Number.isFinite(Number(v))))) return false;
+  c.coords = c.coords.map(p => p.map(Number));
+  return true;
+}
 function aplicarProyecto(o) {
   Object.assign(estado.cabecera, o.cabecera || {});
   estado.escala = Number(o.escala) > 0 ? Number(o.escala) : 0.5;
@@ -1808,7 +1819,7 @@ function aplicarProyecto(o) {
   estado.estiloCota = ['flecha', 'barra', 'punto'].includes(o.estiloCota) ? o.estiloCota : 'flecha';
   estado.tamCota = ['chico', 'normal', 'grande'].includes(o.tamCota) ? o.tamCota : 'normal';
   if (o.trazo && typeof o.trazo === 'object') estado.trazo = { modo: ['iso', '15', '5', '1'].includes(o.trazo.modo) ? o.trazo.modo : 'iso', plano: PLANOS[o.trazo.plano] ? o.trazo.plano : 'H' };
-  estado.components = (o.components || []).filter(c => TIPOS[c.type] && Array.isArray(c.coords));
+  estado.components = (o.components || []).filter(componenteValido);
   estado.consumibles = Array.isArray(o.consumibles) ? o.consumibles : [];
   estado.ajustes = o.ajustes && typeof o.ajustes === 'object' ? o.ajustes : {};
 }
@@ -2246,7 +2257,7 @@ function dibujoElev(c, sel, ELEV) {
   const P = aPantalla(c.coords[0]), s = c.lado === -1 ? -1 : 1, f = v => v.toFixed(1), K = { x: P.x + s * 16, y: P.y - 24 };
   const ref = c.elev != null && c.elev !== '', v = ref ? Number(c.elev) : ELEV ? ELEV.valor(c) : null, txt = txtElev(v) + (ref ? ' (REF)' : '');
   const w = txt.length * 6.4 + 6;
-  return `<g class="cmp${sel}" data-id="${c.id}"><rect class="hit" x="${f(Math.min(P.x, K.x + (s > 0 ? 0 : -w)) - 6)}" y="${f(K.y - 12)}" width="${f(w + 28)}" height="${f(P.y - K.y + 18)}"/>
+  return `<g class="cmp${sel}" data-id="${esc(c.id)}"><rect class="hit" x="${f(Math.min(P.x, K.x + (s > 0 ? 0 : -w)) - 6)}" y="${f(K.y - 12)}" width="${f(w + 28)}" height="${f(P.y - K.y + 18)}"/>
     <polygon points="${f(P.x)},${f(P.y)} ${f(P.x - 4.5)},${f(P.y - 8)} ${f(P.x + 4.5)},${f(P.y - 8)}" fill="${v == null ? '#dc2626' : '#0f172a'}"/>
     <polyline points="${f(P.x)},${f(P.y - 8)} ${f(K.x)},${f(K.y)} ${f(K.x + s * (w + 4))},${f(K.y)}" fill="none" stroke="#0f172a" stroke-width=".9"/>
     <text class="cota${v == null ? ' err' : ''}" x="${f(K.x + s * (w / 2 + 2))}" y="${f(K.y - 4)}" text-anchor="middle">${esc(txt)}</text></g>`;
@@ -2293,7 +2304,7 @@ function dibujoCoord(c, sel, COORD) {
   const ref = refCoord(c), v = ref ? [Number(c.e), Number(c.n)] : COORD ? COORD.valor(c) : null;
   const l1 = (v ? `E ${v[0].toFixed(3)}` : 'E ?') + (ref ? ' (REF)' : ''), l2 = v ? `N ${v[1].toFixed(3)}` : 'N ?', w = Math.max(l1.length, l2.length) * 6.4 + 8;
   const x0 = s > 0 ? K.x + 3 : K.x - 3, anc = s > 0 ? 'start' : 'end', cls = 'cota' + (v ? '' : ' err'), col = v ? '#0f172a' : '#dc2626';
-  return `<g class="cmp${sel}" data-id="${c.id}"><rect class="hit" x="${f(Math.min(P.x, K.x - (s > 0 ? 0 : w)) - 6)}" y="${f(P.y - 8)}" width="${f(w + 30)}" height="${f(K.y - P.y + 34)}"/>
+  return `<g class="cmp${sel}" data-id="${esc(c.id)}"><rect class="hit" x="${f(Math.min(P.x, K.x - (s > 0 ? 0 : w)) - 6)}" y="${f(P.y - 8)}" width="${f(w + 30)}" height="${f(K.y - P.y + 34)}"/>
     <circle cx="${f(P.x)}" cy="${f(P.y)}" r="3.6" fill="none" stroke="${col}" stroke-width="1.2"/><path d="M${f(P.x - 6)} ${f(P.y)}H${f(P.x + 6)}M${f(P.x)} ${f(P.y - 6)}V${f(P.y + 6)}" stroke="${col}" stroke-width=".9"/>
     <polyline points="${f(P.x)},${f(P.y)} ${f(K.x)},${f(K.y)} ${f(K.x + s * w)},${f(K.y)}" fill="none" stroke="#0f172a" stroke-width=".9"/>
     <text class="${cls}" x="${f(x0)}" y="${f(K.y - 4)}" text-anchor="${anc}">${esc(l1)}</text><text class="${cls}" x="${f(x0)}" y="${f(K.y + 11)}" text-anchor="${anc}">${esc(l2)}</text></g>`;
@@ -2330,12 +2341,12 @@ function anguloCota(c) {
 }
 function dibujoCotaAng(c, sel) {
   const P = aPantalla(c.coords[0]), f = v => v.toFixed(1), A = anguloCota(c), r = 22 + (Number(c.radio) || 0);
-  if (!A) return `<g class="cmp${sel}" data-id="${c.id}"><circle class="hit" cx="${f(P.x)}" cy="${f(P.y)}" r="12"/><text class="cota err" x="${f(P.x + 10)}" y="${f(P.y - 10)}">∠ ?</text></g>`;
+  if (!A) return `<g class="cmp${sel}" data-id="${esc(c.id)}"><circle class="hit" cx="${f(P.x)}" cy="${f(P.y)}" r="12"/><text class="cota err" x="${f(P.x + 10)}" y="${f(P.y - 10)}">∠ ?</text></g>`;
   const p1 = { x: P.x + A.a.scr.x * r, y: P.y + A.a.scr.y * r }, p2 = { x: P.x + A.b.scr.x * r, y: P.y + A.b.scr.y * r };
   const cruz = A.a.scr.x * A.b.scr.y - A.a.scr.y * A.b.scr.x, barre = cruz > 0 ? 1 : 0;
   let m = { x: A.a.scr.x + A.b.scr.x, y: A.a.scr.y + A.b.scr.y }; const nm = Math.hypot(m.x, m.y); m = nm > 1e-6 ? { x: m.x / nm, y: m.y / nm } : { x: -A.a.scr.y, y: A.a.scr.x };
   const T = { x: P.x + m.x * (r + 14), y: P.y + m.y * (r + 14) }, txt = `${Math.round(A.grados * 10) / 10}°${c.desvio ? ' desvío' : ''}`;
-  return `<g class="cmp${sel}" data-id="${c.id}"><circle class="hit" cx="${f(P.x)}" cy="${f(P.y)}" r="${f(r + 10)}"/>
+  return `<g class="cmp${sel}" data-id="${esc(c.id)}"><circle class="hit" cx="${f(P.x)}" cy="${f(P.y)}" r="${f(r + 10)}"/>
     <path d="M${f(p1.x)} ${f(p1.y)}A${r} ${r} 0 0 ${barre} ${f(p2.x)} ${f(p2.y)}" fill="none" stroke="#0f172a" stroke-width="1"/>
     <circle cx="${f(p1.x)}" cy="${f(p1.y)}" r="1.6" fill="#0f172a"/><circle cx="${f(p2.x)}" cy="${f(p2.y)}" r="1.6" fill="#0f172a"/>
     <text class="cota" x="${f(T.x)}" y="${f(T.y)}" text-anchor="middle" dominant-baseline="middle">${esc(txt)}</text></g>`;
@@ -2370,7 +2381,7 @@ function dibujoCota(c, sel) {
   const M = { x: (A.x + B.x) / 2 + n.x * dN + u.x * dU, y: (A.y + B.y) / 2 + n.y * dN + u.y * dU };
   const nucleo = fmtLong(valorCota(c)) + (c.valor != null && c.valor !== '' ? '*' : '') + (c.tol ? ' ' + c.tol : '');
   const txt = (mal ? '⚠ ' : '') + (c.ref ? `(${nucleo})` : nucleo) + (mal ? ` ≠ ${fmtLong(mal.real)}` : '');
-  return `<g class="cmp${sel}" data-id="${c.id}"><line class="hit" x1="${f(A.x)}" y1="${f(A.y)}" x2="${f(B.x)}" y2="${f(B.y)}" stroke-width="16"/>
+  return `<g class="cmp${sel}" data-id="${esc(c.id)}"><line class="hit" x1="${f(A.x)}" y1="${f(A.y)}" x2="${f(B.x)}" y2="${f(B.y)}" stroke-width="16"/>
     <g stroke="#0f172a" stroke-width="0.9"><line x1="${f(a.x + n.x * 4)}" y1="${f(a.y + n.y * 4)}" x2="${f(A.x + n.x * 4)}" y2="${f(A.y + n.y * 4)}"/>
     <line x1="${f(b.x + n.x * 4)}" y1="${f(b.y + n.y * 4)}" x2="${f(B.x + n.x * 4)}" y2="${f(B.y + n.y * 4)}"/><line x1="${f(A.x)}" y1="${f(A.y)}" x2="${f(B.x)}" y2="${f(B.y)}"/></g>
     ${flecha(A, -1)}${flecha(B, 1)}<text class="cota${mal ? ' err' : ''}" text-anchor="middle" dominant-baseline="middle" transform="translate(${f(M.x)} ${f(M.y)}) rotate(${ang.toFixed(1)})">${esc(txt)}</text></g>`;
@@ -3180,7 +3191,7 @@ function panelColada(c) {
   return `<label>Colada (trazabilidad)</label>
     <input data-p="colada" list="dl-coladas" maxlength="40" placeholder="${L.length ? `Elija o escriba (${prim.length} de ${c.nps})` : 'N.º de colada'}" value="${esc(t?.colada || '')}">
     <datalist id="dl-coladas">${prim.map(op).join('')}${resto.map(op).join('')}</datalist>
-    ${t?.rep ? `<div class="traz">${esc(t.rep)} · ${esc(t.desc || '')}${t.proveedor ? ' · ' + esc(t.proveedor) : ''}${t.certUrl ? ` · <a href="${esc(t.certUrl)}" target="_blank" rel="noopener">certificado</a>` : ''}</div>`
+    ${t?.rep ? `<div class="traz">${esc(t.rep)} · ${esc(t.desc || '')}${t.proveedor ? ' · ' + esc(t.proveedor) : ''}${urlSegura(t.certUrl) ? ` · <a href="${esc(urlSegura(t.certUrl))}" target="_blank" rel="noopener">certificado</a>` : ''}</div>`
       : t?.colada ? '<div class="traz">Colada escrita a mano (no está en Recepción)</div>' : ''}
     ${t?.colada ? `<button class="btn" style="width:100%;margin-top:5px" data-acc="coladaIgual">Usar esta colada en los iguales de la línea</button>` : ''}`;
 }
@@ -3222,7 +3233,7 @@ function abrirColadas() {
     $('col-estado').innerHTML = `${a ? 'Sesión: <b>' + esc(a.username) + '</b>' : 'Sin sesión de Microsoft'} · ${d.lista.length} coladas${d.fecha ? ' · actualizado ' + esc(d.fecha) : ''}`;
     $('col-sesion').textContent = a ? 'Salir' : 'Ingresar';
     const L = d.lista.filter(x => !q || [x.colada, x.desc, x.rep, x.proveedor, x.diametro, x.material, x.proyecto].join(' ').toLowerCase().includes(q));
-    $('col-lista').innerHTML = L.slice(0, 300).map(x => `<div><b>${esc(x.colada)}</b> · ${esc(x.desc)}<br>${esc(x.rep)} · ${esc(x.fecha)} · ${esc(x.proveedor)}${x.proyecto ? ' · ' + esc(x.proyecto) : ''}${x.certUrl ? ` · <a href="${esc(x.certUrl)}" target="_blank" rel="noopener">certificado</a>` : ''}</div>`).join('')
+    $('col-lista').innerHTML = L.slice(0, 300).map(x => `<div><b>${esc(x.colada)}</b> · ${esc(x.desc)}<br>${esc(x.rep)} · ${esc(x.fecha)} · ${esc(x.proveedor)}${x.proyecto ? ' · ' + esc(x.proyecto) : ''}${urlSegura(x.certUrl) ? ` · <a href="${esc(urlSegura(x.certUrl))}" target="_blank" rel="noopener">certificado</a>` : ''}</div>`).join('')
       || '<div>Sin coladas. Se llenan al guardar reportes en Recepción de Materiales.</div>';
   };
   abrirModal({
@@ -3716,10 +3727,10 @@ async function abrirObras() {
       <div style="flex:1;min-width:0"><b>${esc(L.linea || '(sin número)')}</b>${actual ? ' <span style="color:var(--cian)">· abierta</span>' : ''}
         <div style="font-size:11px;color:var(--s400)">${k.total} juntas · soldadas ${k.soldada + k.liberada + k.rechazada} · liberadas ${k.liberada} (${pct}%)${k.rechazada ? ` · <span style="color:#f87171">rechazadas ${k.rechazada}</span>` : ''}${k.reparaciones ? ` · reparaciones ${k.reparaciones}` : ''}
         · ${fechaDMY((L.actualizado || '').slice(0, 10))}${L.por ? ' · ' + esc(L.por) : ''}${nube.activa && !obraPermitida(L.obra) ? ' · <span style="color:#f59e0b">obra no asignada: no se sube a la nube</span>' : ''}</div></div>
-      ${actual ? '' : `<button type="button" class="btn" data-ob="abrir" data-id="${L.id}">Abrir</button>`}
-      ${puedeMover() ? `<button type="button" class="btn" data-ob="mover" data-id="${L.id}" title="Mover a otra obra">⇄</button>` : ''}
-      <button type="button" class="btn" data-ob="duplicar" data-id="${L.id}" title="Duplicar">⧉</button>
-      <button type="button" class="btn" data-ob="borrar" data-id="${L.id}" title="Borrar" style="color:#f87171">✕</button></div>`; };
+      ${actual ? '' : `<button type="button" class="btn" data-ob="abrir" data-id="${esc(L.id)}">Abrir</button>`}
+      ${puedeMover() ? `<button type="button" class="btn" data-ob="mover" data-id="${esc(L.id)}" title="Mover a otra obra">⇄</button>` : ''}
+      <button type="button" class="btn" data-ob="duplicar" data-id="${esc(L.id)}" title="Duplicar">⧉</button>
+      <button type="button" class="btn" data-ob="borrar" data-id="${esc(L.id)}" title="Borrar" style="color:#f87171">✕</button></div>`; };
   abrirModal({
     titulo: 'Obras y líneas (isométricos)',
     html: `<p>Las líneas se guardan solas en este equipo${nube.activa ? ' y, con señal, <b>suben solas a la nube</b> (Firebase): con su usuario se ven en cualquier equipo' : ''}. Toque <b>Abrir</b> para cambiar de isométrico. <b>Respaldo en OneDrive</b> deja la obra en la carpeta <b>Isometricos</b> de OneDrive (planos, listados, QC-F-004, QC-F-015 y un respaldo para Importar).${nube.activa ? '' : ' Para pasar una obra a otro equipo use <b>Exportar obra</b> y en el otro equipo <b>Importar</b>.'}</p>
@@ -4347,7 +4358,7 @@ async function iniciarCuentas() {
     try {
       const ref = nube.db.collection('usuarios').doc(u.uid);
       let doc = await ref.get();
-      if (!doc.exists && (u.email || '').toLowerCase() === CORREO_DUENO) {
+      if (!doc.exists && u.emailVerified && (u.email || '').toLowerCase() === CORREO_DUENO) {
         await ref.set({ email: u.email, nombre: 'ADMINISTRADOR', rol: 'admin', activo: true, obras: [], creado: firebase.firestore.FieldValue.serverTimestamp() });
         doc = await ref.get();
       }
@@ -5299,7 +5310,7 @@ function exportToExcel() {
       c.pendiente ? `${c.pendiente.valor}% hacia el ${c.pendiente.haciaFin === false ? 'inicio' : 'final'}` : '',
       c.type === 'pipe' || c.type === 'weld' || TIPOS[c.type].modo === 'equipo' ? '' : tipoUnion(c),
       descripcion(c), c.coords.map(P => `[${P[0]}, ${P[1]}]`).join(' → '), c.traz?.colada || '', c.traz?.rep || '', c.traz?.cert || '']));
-  const urlsCert = [null].concat([...estado.components].filter(c => !TIPOS[c.type].noBOM).sort((a, b) => (a.type === 'weld') - (b.type === 'weld') || (a.type === 'weld' ? numW.get(a.id) - numW.get(b.id) : 0)).map(c => c.traz?.certUrl || ''));
+  const urlsCert = [null].concat([...estado.components].filter(c => !TIPOS[c.type].noBOM).sort((a, b) => (a.type === 'weld') - (b.type === 'weld') || (a.type === 'weld' ? numW.get(a.id) - numW.get(b.id) : 0)).map(c => urlSegura(c.traz?.certUrl)));
   if (typeof XLSX === 'undefined') {
     /* respaldo sin librería: CSV compatible con Excel (separador ;) */
     const filas = [['INDIMON S.A.S. — NIT 900602215-5'], ['FORMATO BOCETOS ISOMÉTRICOS — LISTADO DE MATERIALES (BOM)'], [], ...meta, [], ['ITEM', 'UNI', 'DESCRIPCIÓN TÉCNICA', 'CANTIDAD'], ...filasBOM];
