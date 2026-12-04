@@ -316,6 +316,28 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
 /* El resaltado al pasar el mouse no se queda "pegado" tras tocar en tableta */
 @media (hover:none){.btn:hover{background:var(--s800)} .btn.verde:hover{background:var(--ok-fondo)} .btn.azul:hover{background:var(--azul)} .btn.ambar:hover{background:#d97706}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* Confirmación propia (reemplaza confirm() del navegador). Se abre encima de cualquier otra ventana. */
+#confirmar{position:fixed;inset:0;z-index:95;background:rgba(2,6,23,.75);display:flex;align-items:center;justify-content:center;padding:14px}
+#confirmar[hidden]{display:none}
+#confirmar .modal-card{max-width:420px;border-color:var(--s600)}
+#confirmar.peligro .modal-card{border-color:#b91c1c;border-top:4px solid #dc2626}
+#confirmar h3{font-size:16px;color:#fff}
+#confirmar.peligro h3{color:#fca5a5}
+#confirmar p{font-size:14px;line-height:1.5;color:var(--s200);margin:0 0 8px}
+#confirmar ul{margin:6px 0 10px;padding-left:20px;max-height:40vh;overflow:auto}
+#confirmar li{font-size:13px;color:var(--s300);margin:3px 0}
+.btn.peligro-solido{background:var(--error-fondo);border-color:#dc2626;color:#fff}
+.btn.peligro-solido:hover{background:#991b1b}
+/* Estado de guardado / nube, siempre visible en la barra (texto + icono, no solo color) */
+.estado-nube{display:inline-flex;align-items:center;gap:5px;font:700 11.5px var(--sans);padding:4px 8px;border-radius:999px;border:1px solid var(--s700);
+  background:var(--s900);color:var(--s300);white-space:nowrap;cursor:default}
+.estado-nube .punto{width:8px;height:8px;border-radius:50%;background:currentColor;flex-shrink:0}
+.estado-nube.ok{color:#6ee7b7;border-color:#065f46}
+.estado-nube.subiendo{color:var(--ambar2);border-color:#92400e}
+.estado-nube.pendiente{color:#fca5a5;border-color:#7f1d1d}
+.estado-nube.sinred{color:var(--s300);border-color:var(--s600)}
+.estado-nube.subiendo .punto{animation:latido 1s ease-in-out infinite}
+@keyframes latido{50%{opacity:.25}}
 </style>
 </head>
 <body>
@@ -326,6 +348,7 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
     <div class="grupo">
       <button class="btn solo-movil" onclick="toggleSidebar()" aria-label="Abrir simbología"><svg class="ico" data-ico="menu"></svg><span class="txt-btn">Simbología</span></button>
       <span class="marca">INDÍMON CAD</span>
+      <span id="estado-nube" class="estado-nube" role="status" aria-live="polite" title="Estado del guardado"><span class="punto" aria-hidden="true"></span><span id="estado-nube-txt">Guardado en este equipo</span></span>
       <span class="marca-sub" id="version-app">DP-F-009</span>
     </div>
 
@@ -569,6 +592,16 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
       <button type="submit" class="btn ambar" id="modal-ok">Aceptar</button>
     </div>
   </form>
+</div>
+<div id="confirmar" class="no-print" hidden role="alertdialog" aria-modal="true" aria-labelledby="conf-titulo" aria-describedby="conf-cuerpo">
+  <div class="modal-card">
+    <h3 id="conf-titulo"></h3>
+    <div id="conf-cuerpo"></div>
+    <div class="modal-acc">
+      <button type="button" class="btn" id="conf-no">Cancelar</button>
+      <button type="button" class="btn ambar" id="conf-si">Aceptar</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -2906,9 +2939,9 @@ function crearReparacion() {
   commit(() => { c.reps = c.reps || []; c.reps.push({ ubic: regJ(c).ubic }); });
   aviso(`Reparación R${c.reps.length} creada: registre su soldadura e inspección`, 'ok', 3500);
 }
-function borrarReparacion() {
+async function borrarReparacion() {
   const c = estado.components.find(x => x.id === seleccion); if (!c || !(c.reps || []).length) return;
-  if (!confirm(`¿Borrar la reparación R${c.reps.length} y sus datos?`)) return;
+  if (!await confirmar({ titulo: `¿Borrar la reparación R${c.reps.length}?`, texto: 'Se borran sus datos de soldadura e inspección. Puede recuperarla con Deshacer.', okTxt: 'Borrar reparación', peligro: true })) return;
   commit(() => { c.reps.pop(); if (!c.reps.length) delete c.reps; });
 }
 /* Pad de refuerzo: sus dos soldaduras de filete (pad–cabezal y pad–ramal) se registran en la junta de la inserción
@@ -3046,9 +3079,18 @@ function abrirRegistroJuntas() {
       if (!Object.keys(cambios).length) { aviso('No llenó ningún dato para aplicar', 'error'); return false; }
       const avisos = new Set();
       estado.components.forEach(c => { if (ids.includes(c.id)) { const r = { ...regJ(c), ...cambios }; [...avisosSoldador(c, r, 'raiz'), ...avisosSoldador(c, r, 'pres')].forEach(a => avisos.add(a)); } });
-      if (avisos.size && !confirm('Revise la calificación de los soldadores:\n\n• ' + [...avisos].slice(0, 8).join('\n• ') + (avisos.size > 8 ? `\n… y ${avisos.size - 8} más` : '') + '\n\n¿Aplicar de todas formas?')) return false;
-      commit(() => estado.components.forEach(c => { if (ids.includes(c.id)) { Object.assign(regJ(c), cambios); ajustarLiberacion(c); } }));
-      aviso(`Se actualizaron ${ids.length} juntas`, 'ok');
+      const aplicar = () => {
+        commit(() => estado.components.forEach(c => { if (ids.includes(c.id)) { Object.assign(regJ(c), cambios); ajustarLiberacion(c); } }));
+        aviso(`Se actualizaron ${ids.length} juntas`, 'ok');
+      };
+      if (avisos.size) {
+        /* la ventana de registro queda abierta detrás; si se confirma, se aplica y se cierra */
+        const l = [...avisos].slice(0, 8); if (avisos.size > 8) l.push(`… y ${avisos.size - 8} más`);
+        confirmar({ titulo: 'Revise la calificación de los soldadores', lista: l, texto: '¿Aplicar los datos de todas formas?', okTxt: 'Aplicar de todas formas' })
+          .then(ok => { if (ok) { aplicar(); cerrarModal(); } });
+        return false;
+      }
+      aplicar();
     }
   });
 }
@@ -3756,7 +3798,12 @@ async function abrirObras() {
   toggleSidebar(false);
   await guardarLineaBD();
   /* con señal, primero se trae lo nuevo de la nube (líneas cambiadas o borradas en otros equipos) */
-  if (nube.activa && nube.db && nube.perfil && navigator.onLine) { try { await Promise.race([bajarLineasNube(), new Promise(ok => setTimeout(ok, 6000))]); } catch (_) {} }
+  if (nube.activa && nube.db && nube.perfil && navigator.onLine) {
+    /* puede tardar hasta 6 s con mala señal: se avisa para que no parezca que el botón no respondió */
+    aviso('Buscando cambios en la nube…', null, 7000); sync.subiendo++; pintarSync();
+    try { await Promise.race([bajarLineasNube(), new Promise(ok => setTimeout(ok, 6000))]); } catch (_) {}
+    finally { sync.subiendo = Math.max(0, sync.subiendo - 1); pintarSync(); $('aviso').style.display = 'none'; }
+  }
   await refrescarCacheLineas(); renderLienzo();
   let lineas = [];
   try { lineas = await todasLineas(); } catch (err) { aviso('No se pudo leer la lista de líneas: ' + err.message, 'error', 5000); return; }
@@ -3810,8 +3857,10 @@ async function accionObra(acc, id, obra) {
       if (L.id === estado.lineaId) { aviso('No se puede borrar la línea abierta: abra otra primero', 'error', 3500); return; }
       const enNube = nube.activa && nube.db && nube.perfil;
       if (enNube && !esAdmin()) {
-        if (!confirm(`¿Quitar la línea ${L.linea || '(sin número)'} de ${L.obra} de este equipo? En la nube sigue guardada: solo el administrador la puede borrar del todo.`)) return;
-      } else if (!confirm(`¿Borrar la línea ${L.linea || '(sin número)'} de ${L.obra} y sus fotos${enNube ? ', en este equipo y en la nube (desaparece de todos los equipos)' : ''}? No se puede deshacer.`)) return;
+        if (!await confirmar({ titulo: `¿Quitar la línea ${L.linea || '(sin número)'} de este equipo?`, texto: `Obra: ${L.obra}.\n\nEn la nube sigue guardada: solo el administrador la puede borrar del todo.`, okTxt: 'Quitar de este equipo' })) return;
+      } else if (!await confirmar({ titulo: `¿Borrar la línea ${L.linea || '(sin número)'}?`,
+        texto: `Obra: ${L.obra}.\n\nSe borran la línea y sus fotos${enNube ? ' en este equipo y en la nube: desaparece de todos los equipos' : ' de este equipo'}. No se puede deshacer.`,
+        okTxt: 'Borrar definitivamente', peligro: true })) return;
       if (enNube && esAdmin()) await marcarBorradaNube(L);
       await borrarLineaLocal(L.id);
       aviso(enNube && esAdmin() ? 'Línea borrada de este equipo y de la nube' : 'Línea borrada', 'ok'); abrirObras();
@@ -4072,6 +4121,7 @@ async function nuevaLinea() {
 }
 const aBase64 = blob => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(blob); });
 async function exportarObra(obra, conFotos) {
+  aviso(conFotos ? 'Preparando la obra con fotos… puede tardar' : 'Preparando la obra…', null, 30000);
   await guardarLineaBD();
   const lineas = (await todasLineas()).filter(L => idObra(L.obra) === idObra(obra));
   const fotos = [];
@@ -4103,7 +4153,7 @@ async function respaldoOneDrive(obra, conFotos) {
   if (!navigator.onLine) { aviso('Sin conexión: el respaldo necesita internet', 'error', 3500); return; }
   await iniciarMS();
   if (!cuentaMS()) {
-    if (!confirm('Para guardar en OneDrive debe ingresar con su cuenta de Microsoft (la misma de Recepción de Materiales).\n\nAl volver, toque otra vez «Respaldo en OneDrive».')) return;
+    if (!await confirmar({ titulo: 'Ingresar con Microsoft', texto: 'Para guardar en OneDrive debe ingresar con su cuenta de Microsoft (la misma de Recepción de Materiales).\n\nAl volver, toque otra vez «Respaldo en OneDrive».', okTxt: 'Ingresar con Microsoft' })) return;
     await guardarLineaBD(); guardarYa(); await msApp.loginRedirect({ scopes: MS.scopes }); return;
   }
   let token; try { token = await tokenMS(); } catch (e) { aviso('Microsoft: ' + e.message, 'error', 4000); return; }
@@ -4291,7 +4341,7 @@ async function verFoto(id) {
       <button type="button" class="btn" id="foto-borrar" style="color:#f87171">Borrar foto</button>`,
     okTxt: 'Cerrar',
     alAbrir: () => { $('foto-borrar').onclick = async () => {
-      if (!confirm('¿Borrar esta foto?')) return;
+      if (!await confirmar({ titulo: '¿Borrar esta foto?', texto: 'Se borra de este equipo. No se puede deshacer.', okTxt: 'Borrar foto', peligro: true })) return;
       await bdOp('fotos', 'readwrite', s => s.delete(id)); cerrarModal(); URL.revokeObjectURL(u);
       const sel = estado.components.find(x => x.id === seleccion); if (sel) pintarFotos(sel); aviso('Foto borrada', 'ok');
     }; }
@@ -4437,14 +4487,31 @@ function pintarCuenta() {
   el.innerHTML = nube.perfil ? `${esc(nube.perfil.nombre)} · <span style="color:${esAdmin() ? '#fbbf24' : 'var(--cian)'}">${esAdmin() ? 'administrador' : 'técnico'}</span>` : 'Sin sesión';
   const bu = $('btn-usuarios'); if (bu) bu.hidden = !esAdmin();
   const bs = $('btn-salir'); if (bs) bs.hidden = !nube.perfil;
+  pintarSync();
 }
 async function salirCuenta() {
   if (!nube.auth) return;
-  if (!confirm('¿Cerrar la sesión en este equipo? Lo que no se haya subido se sube al volver a ingresar.')) return;
+  if (!await confirmar({ titulo: '¿Cerrar la sesión en este equipo?', texto: 'Lo que no se haya subido a la nube se sube al volver a ingresar.', okTxt: 'Cerrar sesión' })) return;
   await guardarLineaBD(); await nube.auth.signOut();
 }
 /* ---- líneas en la nube: se suben al guardar y se bajan al ingresar ---- */
 const tNube = new Map();   // un temporizador por línea: cambiar de línea no cancela la subida de la anterior
+/* ---- indicador de guardado en la barra: el técnico ve si lo que dibujó ya está en la nube ---- */
+var sync = { subiendo: 0, fallo: false };   // var: pintarCuenta puede llamar a pintarSync antes de llegar aquí
+function pintarSync() {
+  const el = $("estado-nube"), txt = $("estado-nube-txt"); if (!el || !sync) return;
+  const conNube = nube.activa && nube.db && nube.perfil;
+  let cls, t, tit;
+  if (!navigator.onLine) { cls = 'sinred'; t = 'Sin conexión'; tit = 'Sin internet: los cambios se guardan en este equipo y se suben solos al volver la señal'; }
+  else if (!conNube) { cls = 'ok'; t = 'Guardado en este equipo'; tit = 'Los cambios se guardan en este equipo'; }
+  else if (sync.subiendo || tNube.size) { cls = 'subiendo'; t = 'Subiendo…'; tit = 'Guardando los cambios en la nube'; }
+  else if (sync.fallo) { cls = 'pendiente'; t = 'Pendiente de subir'; tit = 'No se pudo subir a la nube. Está guardado en este equipo; se reintenta con el próximo cambio o al abrir Obras y líneas'; }
+  else { cls = 'ok'; t = 'Guardado en la nube'; tit = 'Todos los cambios están en la nube'; }
+  el.className = 'estado-nube ' + cls; el.title = tit; if (txt.textContent !== t) txt.textContent = t;
+}
+window.addEventListener('online', pintarSync);
+window.addEventListener('offline', pintarSync);
+pintarSync();
 /* el técnico que dibuja una obra que no tiene asignada: la línea queda solo en su equipo (se avisa una vez por obra) */
 const obrasSinPermisoAvisadas = new Set();
 function avisoObraNoAsignada(obra) {
@@ -4474,19 +4541,22 @@ function subirLineaNube(L) {
   clearTimeout(tNube.get(L.id));
   tNube.set(L.id, setTimeout(() => {
     tNube.delete(L.id);
+    sync.subiendo++; pintarSync();
     const ref = nube.db.collection('lineas').doc(L.id);
     /* si el administrador ya borró la línea en la nube, no se revive: se cierra en este equipo (salvo al restaurarla a propósito) */
     (L.restaurar ? Promise.resolve(null) : ref.get().catch(() => null)).then(d => {
       if (d && d.exists && d.data().borrada) { cerrarLineaBorrada(L.id, L.linea); return; }
       const rem = d && d.exists ? d.data() : null;
-      if (!L.restaurar && !d) return;   // sin poder leer la nube no se sube a ciegas: se sube en la próxima sincronización
+      if (!L.restaurar && !d) { sync.fallo = true; return; }   // sin poder leer la nube no se sube a ciegas: se sube en la próxima sincronización
       if (rem && !L.restaurar && rem.actualizado && rem.actualizado !== L.actualizado && cambioEnNube(L.id, L.base, rem.actualizado)) {
         /* otro equipo guardó una versión más nueva que la que tenía este equipo: no se pisa; se trae la de la nube */
         return bajarLineasNube();
       }
-      return ref.set(datosLineaNube(L)).then(() => { marcarBase(L.id, L.actualizado); respaldoSupabase([L.id]); });
-    }).catch(e => aviso('No se pudo subir la línea a la nube: ' + (e.code || e.message), 'error', 4000));
+      return ref.set(datosLineaNube(L)).then(() => { sync.fallo = false; marcarBase(L.id, L.actualizado); respaldoSupabase([L.id]); });
+    }).catch(e => { sync.fallo = true; aviso('No se pudo subir la línea a la nube: ' + (e.code || e.message), 'error'); })
+      .finally(() => { sync.subiendo = Math.max(0, sync.subiendo - 1); pintarSync(); });
   }, 1500));
+  pintarSync();
 }
 /* una línea que el administrador borró: se quita de este equipo; si estaba abierta, la pantalla queda en un plano vacío */
 async function cerrarLineaBorrada(id, nombre) {
@@ -5174,6 +5244,7 @@ vp.addEventListener('wheel', e => {
 
 /* ---------- 15. Teclado (PC) ---------- */
 document.addEventListener('keydown', e => {
+  if (!$('confirmar').hidden) return;   // la confirmación maneja sus propias teclas
   if (!$('modal').hidden) { if (e.key === 'Escape') cerrarModal(); return; }
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
@@ -5430,10 +5501,10 @@ function exportToExcel() {
   XLSX.writeFile(wb, nombreBase() + '.xlsx');
   aviso('Excel exportado', 'ok');
 }
-function imprimirA3() {
+async function imprimirA3() {
   seleccionar(null); terminarTrazo();
   const ocultas = [$('chk-ocultar-cotas').checked && 'las cotas', $('chk-ocultar-notas').checked && 'las notas'].filter(Boolean);
-  if (ocultas.length && !confirm(`Tiene ocultas ${ocultas.join(' y ')}: no saldrán en el PDF. ¿Imprimir así?`)) return;
+  if (ocultas.length && !await confirmar({ titulo: `Tiene ocultas ${ocultas.join(' y ')}`, texto: 'No saldrán en el PDF. Puede mostrarlas en el panel lateral antes de imprimir.', okTxt: 'Imprimir así', cancelarTxt: 'Volver' })) return;
   if (document.activeElement) document.activeElement.blur();
   setTimeout(() => window.print(), 60);
 }
@@ -5538,6 +5609,35 @@ function cerrarModal() {
   /* devuelve el foco al botón que abrió la ventana (teclado y lectores de pantalla) */
   const f = focoAntesModal; focoAntesModal = null;
   if (f && document.contains(f) && typeof f.focus === 'function') f.focus({ preventScroll: true });
+}
+/* Confirmación con la ventana propia (en vez de confirm() del navegador, que se ve distinto, no deja
+   rotular los botones y en la app instalada a veces no aparece). Devuelve una promesa con true/false.
+   peligro: botón rojo y el foco empieza en Cancelar, para que un toque o Enter por error no borre nada.
+   lista: puntos que se muestran como viñetas (avisos de soldadores, etc.). */
+function confirmar({ titulo, texto = '', lista = [], okTxt = 'Aceptar', cancelarTxt = 'Cancelar', peligro = false }) {
+  return new Promise(resolver => {
+    const caja = $('confirmar'), si = $('conf-si'), no = $('conf-no'), previo = document.activeElement;
+    $('conf-titulo').textContent = titulo;
+    $('conf-cuerpo').innerHTML = (texto ? texto.split('\n\n').map(p => `<p>${esc(p)}</p>`).join('') : '') +
+      (lista.length ? `<ul>${lista.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '');
+    si.textContent = okTxt; no.textContent = cancelarTxt;
+    si.className = 'btn ' + (peligro ? 'peligro-solido' : 'ambar');
+    caja.classList.toggle('peligro', !!peligro);
+    caja.hidden = false;
+    const fin = v => {
+      caja.hidden = true; si.onclick = no.onclick = null; caja.removeEventListener('keydown', teclas, true);
+      if (previo && document.contains(previo) && typeof previo.focus === 'function') previo.focus({ preventScroll: true });
+      resolver(v);
+    };
+    const teclas = ev => {
+      ev.stopPropagation();
+      if (ev.key === 'Escape') { ev.preventDefault(); fin(false); }
+      else if (ev.key === 'Tab') { ev.preventDefault(); (document.activeElement === si ? no : si).focus(); }
+    };
+    si.onclick = () => fin(true); no.onclick = () => fin(false);
+    caja.addEventListener('keydown', teclas, true);
+    setTimeout(() => (peligro ? no : si).focus(), 30);
+  });
 }
 /* Con la ventana abierta, Tab no se escapa a la hoja ni al panel de atrás */
 $('modal').addEventListener('keydown', ev => {
