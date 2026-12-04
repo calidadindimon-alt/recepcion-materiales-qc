@@ -42,6 +42,8 @@ const ok = (nombre, cumple, detalle = '') => {
   const sw = require('fs').readFileSync(require('path').join(__dirname, '..', 'sw.js'), 'utf8');
   const vSw = (sw.match(/PREFIJO \+ '(v\d+)'/) || [])[1];
   ok('APP_VERSION coincide con sw.js', vSw && inicio.version === vSw, `app=${inicio.version} sw=${vSw}`);
+  const fecha = await pg.evaluate(() => APP_FECHA);
+  ok('la fecha de la versión no está en el futuro', new Date(fecha + 'Z') <= new Date(Date.now() + 36e5), `APP_FECHA=${fecha}`);
 
   // 3. Numeración de juntas: única y fija
   await pg.evaluate(p => { aplicarProyecto(JSON.parse(JSON.stringify(p))); prepararLineaAbierta(); actualizarTodo(); }, plano);
