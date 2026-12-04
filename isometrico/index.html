@@ -23,12 +23,14 @@
   --s950:#020617;--s900:#0f172a;--s800:#1e293b;--s700:#334155;--s600:#475569;--s400:#94a3b8;--s300:#cbd5e1;--s200:#e2e8f0;
   --ambar:#f59e0b;--ambar2:#fbbf24;--cian:#22d3ee;--verde:#34d399;--rojo:#ef4444;--azul:#2563eb;
   --mono:ui-monospace,"SFMono-Regular","JetBrains Mono",Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,Inter,Arial,sans-serif;
+  --marca:#dc2626;--ok-fondo:#047857;--error-fondo:#b91c1c;--borde-campo:var(--s600);
   --safe-b:env(safe-area-inset-bottom,0px);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--s900);color:var(--s200);
-  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Inter,Arial,sans-serif;overscroll-behavior:none}
+  font-family:var(--sans);overscroll-behavior:none}
 button,select,input{font:inherit;color:inherit}
 button{cursor:pointer}
 .ico{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
@@ -276,6 +278,44 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
 #iso-svg.oc-cotas #capa-cotas text.cota:not(.err), #iso-svg.oc-cotas .ann-cota{display:none}
 #iso-svg.oc-notas .ann-nota{display:none}
 #iso-svg.cota-grande text.cota{font-size:13.5px} #iso-svg.cota-chico text.cota{font-size:8.5px}
+
+/* =====================================================================
+   MEJORAS DE USO EN OBRA (pantalla: foco, contraste, toque, legibilidad)
+   No afectan la hoja A3 impresa.
+   ===================================================================== */
+/* Foco visible al navegar con teclado (antes dependía del navegador y no se veía en el tema oscuro) */
+:focus-visible{outline:2px solid var(--ambar2);outline-offset:2px}
+.a3-sheet :focus-visible{outline:2px solid #1d4ed8;outline-offset:-2px}
+.celda-cod input:focus,.bom td select:focus{background:rgba(254,240,138,.55)}
+/* Bordes de campos con contraste ≥3:1 sobre el fondo oscuro (se veían poco con sol) */
+.sel,.buscador,.fila-opc input[type=number],#panel-sel select,#panel-sel input,.modal-card input,.modal-card select,
+.tb-filtros select,.tb-filtros input,.tb-buscar{border-color:var(--borde-campo)}
+/* Textos mínimos legibles en el panel (antes 10–10,5 px) */
+.lateral h3{font-size:11.5px}
+.herr{font-size:11.5px;min-width:0;overflow-wrap:anywhere;hyphens:auto}
+.rejilla{grid-template-columns:repeat(3,minmax(0,1fr))} .rejilla.dos{grid-template-columns:repeat(2,minmax(0,1fr))}
+#panel-sel label{font-size:11.5px}
+/* Botones de ancho completo con textos largos: antes desbordaban el panel lateral */
+.btn.ancho{white-space:normal;text-align:left;line-height:1.25}
+/* Etiquetas de las filas de opciones: se ajustan en vez de partirse letra a letra junto a la lista */
+.fila-opc>span{flex:1 1 auto;min-width:0;line-height:1.25}
+/* Botones del ingreso centrados */
+.ingreso-caja .btn.ancho{justify-content:center;min-height:44px;font-size:14px}
+/* El botón Borrar queda separado de Deshacer/Rehacer para evitar toques por error */
+.btn.peligro.separado,.btn.separado-izq{margin-left:10px}
+/* Avisos: error y éxito se distinguen también por el icono, no solo por el color */
+#aviso.error,#aviso.ok{padding-left:12px}
+/* Pantallas táctiles: áreas de toque de 44 px (uso con guantes) */
+@media (pointer:coarse){
+  .btn,.sel{min-height:44px;min-width:44px}
+  .ob-linea .btn,.fila-opc select.sel{min-height:44px}
+  .fila-opc input[type=checkbox]{width:24px;height:24px}
+  .fila-opc input[type=number]{width:84px;padding:8px 4px}
+  .herr{min-height:64px}
+}
+/* El resaltado al pasar el mouse no se queda "pegado" tras tocar en tableta */
+@media (hover:none){.btn:hover{background:var(--s800)} .btn.verde:hover{background:var(--ok-fondo)} .btn.azul:hover{background:var(--azul)} .btn.ambar:hover{background:#d97706}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
@@ -291,21 +331,21 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
 
     <!-- Selectores técnicos: diámetro, especificación, rotación por defecto -->
     <div class="grupo">
-      <select id="spec-nps" class="sel" title="Diámetro nominal (NPS) para los nuevos componentes"></select>
-      <select id="spec-mat" class="sel" title="Especificación de material para los nuevos componentes"></select>
-      <button class="btn" onclick="cycleSymbolRotation()" title="Rotación por defecto de símbolos sueltos (R)"><svg class="ico" data-ico="rotate"></svg><span id="rot-label" style="font-family:var(--mono)">30°</span></button>
+      <select id="spec-nps" class="sel" title="Diámetro nominal (NPS) para los nuevos componentes" aria-label="Diámetro nominal (NPS) para los nuevos componentes"></select>
+      <select id="spec-mat" class="sel" title="Especificación de material para los nuevos componentes" aria-label="Especificación de material para los nuevos componentes"></select>
+      <button class="btn" onclick="cycleSymbolRotation()" title="Rotación por defecto de símbolos sueltos (R)" aria-label="Cambiar rotación por defecto de símbolos sueltos"><svg class="ico" data-ico="rotate"></svg><span id="rot-label" style="font-family:var(--mono)">30°</span></button>
     </div>
 
     <div class="grupo">
       <button class="btn" onclick="undoAction()" title="Deshacer (Ctrl+Z)" aria-label="Deshacer"><svg class="ico" data-ico="undo"></svg></button>
       <button class="btn" onclick="redoAction()" title="Rehacer (Ctrl+Y)" aria-label="Rehacer"><svg class="ico" data-ico="redo"></svg></button>
-      <button class="btn peligro" onclick="deleteSelected()" title="Borrar seleccionado (Supr)" aria-label="Borrar seleccionado"><svg class="ico" data-ico="trash"></svg></button>
+      <button class="btn peligro separado" onclick="deleteSelected()" title="Borrar seleccionado (Supr)" aria-label="Borrar seleccionado"><svg class="ico" data-ico="trash"></svg></button>
       <button class="btn solo-pc" onclick="adjustZoom(1/1.2)" aria-label="Alejar"><svg class="ico" data-ico="zoomOut"></svg></button>
-      <button class="btn" id="zoom-indicator" onclick="fitSheetToScreen()" title="Ajustar hoja completa" style="font-family:var(--mono)">100%</button>
+      <button class="btn" id="zoom-indicator" onclick="fitSheetToScreen()" title="Zoom actual · toque para ajustar la hoja completa" aria-label="Ajustar hoja completa a la pantalla" style="font-family:var(--mono)">100%</button>
       <button class="btn solo-pc" onclick="adjustZoom(1.2)" aria-label="Acercar"><svg class="ico" data-ico="zoomIn"></svg></button>
-      <button class="btn verde" onclick="exportToExcel()" title="Exportar listado de materiales a Excel"><svg class="ico" data-ico="sheet"></svg><span class="txt-btn">Excel</span></button>
-      <button class="btn azul" onclick="imprimirA3()" title="Imprimir o guardar PDF A3 horizontal"><svg class="ico" data-ico="printer"></svg><span class="txt-btn">PDF A3</span></button>
-      <button class="btn ambar" id="btn-instalar" onclick="instalarApp()" title="Instalar como aplicación" hidden><svg class="ico" data-ico="download"></svg><span class="txt-btn">Instalar</span></button>
+      <button class="btn verde separado-izq" onclick="exportToExcel()" title="Exportar listado de materiales a Excel" aria-label="Exportar listado de materiales a Excel"><svg class="ico" data-ico="sheet"></svg><span class="txt-btn">Excel</span></button>
+      <button class="btn azul" onclick="imprimirA3()" title="Imprimir o guardar PDF A3 horizontal" aria-label="Imprimir o guardar PDF A3 horizontal"><svg class="ico" data-ico="printer"></svg><span class="txt-btn">PDF A3</span></button>
+      <button class="btn ambar" id="btn-instalar" onclick="instalarApp()" title="Instalar como aplicación" aria-label="Instalar como aplicación" hidden><svg class="ico" data-ico="download"></svg><span class="txt-btn">Instalar</span></button>
     </div>
   </header>
 
@@ -335,24 +375,24 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
         <div class="sec">
           <h3>1. Control y trazado</h3>
           <div class="rejilla" id="herr-control"></div>
-          <div class="fila-opc"><span>Unidad de cotas</span><select id="sel-unidad" class="sel" style="min-height:30px;padding:3px 6px;color:var(--cian)"><option value="mm">Milímetros (mm)</option><option value="m">Metros (m)</option></select></div>
-          <div class="fila-opc"><span>Tubería en el listado</span><select id="sel-unitubo" class="sel" style="min-height:30px;padding:3px 6px;color:var(--cian)"><option value="ML">Metros lineales (ML)</option><option value="PIE">Pies (PIE)</option></select></div>
-          <div class="fila-opc"><span>Paso de grilla (<b id="lbl-unidad-paso">mm</b>)</span><input id="grid-scale" type="number" step="any" min="0.001" value="500" inputmode="decimal"></div>
+          <div class="fila-opc"><span>Unidad de cotas</span><select aria-label="Unidad de cotas" id="sel-unidad" class="sel" style="color:var(--cian)"><option value="mm">Milímetros (mm)</option><option value="m">Metros (m)</option></select></div>
+          <div class="fila-opc"><span>Tubería en el listado</span><select aria-label="Tubería en el listado" id="sel-unitubo" class="sel" style="color:var(--cian)"><option value="ML">Metros lineales (ML)</option><option value="PIE">Pies (PIE)</option></select></div>
+          <div class="fila-opc"><span>Paso de grilla (<b id="lbl-unidad-paso">mm</b>)</span><input aria-label="Paso de grilla" id="grid-scale" type="number" step="any" min="0.001" value="500" inputmode="decimal"></div>
           <label class="fila-opc"><span>Confirmar longitud al trazar</span><input type="checkbox" id="chk-manual-len" checked></label>
-          <div class="fila-opc"><span>Cotas del plano</span><select id="sel-cotas" class="sel" style="color:var(--cian)">
+          <div class="fila-opc"><span>Cotas del plano</span><select aria-label="Cotas del plano" id="sel-cotas" class="sel" style="color:var(--cian)">
             <option value="ambas">Centro-centro + corte</option><option value="cc">Centro a centro</option><option value="corte">Longitud de corte</option></select></div>
-          <div class="fila-opc"><span>Estilo de cota</span><select id="sel-estilo-cota" class="sel" style="color:var(--cian)">
+          <div class="fila-opc"><span>Estilo de cota</span><select aria-label="Estilo de cota" id="sel-estilo-cota" class="sel" style="color:var(--cian)">
             <option value="flecha">Con flechas</option><option value="barra">Con barras oblicuas</option><option value="punto">Con puntos</option></select></div>
-          <div class="fila-opc"><span>Texto de cotas</span><select id="sel-tam-cota" class="sel" style="color:var(--cian)">
+          <div class="fila-opc"><span>Texto de cotas</span><select aria-label="Texto de cotas" id="sel-tam-cota" class="sel" style="color:var(--cian)">
             <option value="chico">Chico</option><option value="normal">Normal</option><option value="grande">Grande</option></select></div>
-          <div class="fila-opc"><span>Norte del isométrico</span><select id="sel-norte" class="sel" style="color:var(--cian)">
+          <div class="fila-opc"><span>Norte del isométrico</span><select aria-label="Norte del isométrico" id="sel-norte" class="sel" style="color:var(--cian)">
             <option value="0">N ↗ (estándar)</option><option value="90">N ↘ (girado 90°)</option><option value="180">N ↙ (girado 180°)</option><option value="270">N ↖ (girado 270°)</option></select></div>
           <label class="fila-opc"><span>Ocultar todas las cotas</span><input type="checkbox" id="chk-ocultar-cotas"></label>
           <label class="fila-opc"><span>Ocultar notas del dibujo</span><input type="checkbox" id="chk-ocultar-notas"></label>
           <label class="fila-opc"><span>Descontar accesorios en el BOM</span><input type="checkbox" id="chk-descontar" checked></label>
-          <div class="fila-opc"><span>Ángulo de trazado</span><select id="sel-trazo" class="sel" style="color:var(--ambar2)">
+          <div class="fila-opc"><span>Ángulo de trazado</span><select aria-label="Ángulo de trazado" id="sel-trazo" class="sel" style="color:var(--ambar2)">
             <option value="iso">ISO 30°/90°/150°</option><option value="15">Libre · cada 15°</option><option value="5">Libre · cada 5°</option><option value="1">Libre · cada 1°</option></select></div>
-          <div class="fila-opc" id="fila-plano" hidden><span>Plano del ángulo</span><select id="sel-plano" class="sel" style="color:var(--ambar2)">
+          <div class="fila-opc" id="fila-plano" hidden><span>Plano del ángulo</span><select aria-label="Plano del ángulo" id="sel-plano" class="sel" style="color:var(--ambar2)">
             <option value="H">Horizontal (desde N)</option><option value="NZ">Vertical N-S</option><option value="EZ">Vertical E-O</option></select></div>
         </div>
 
@@ -368,8 +408,8 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
 
         <div class="sec">
           <h3>3. Juntas y BOM</h3>
-          <div class="fila-opc"><span>Apertura de raíz BW (mm)</span><input id="in-apertura" type="number" step="any" min="0" value="1.6" inputmode="decimal"></div>
-          <div class="fila-opc"><span>Separación SW (mm)</span><input id="in-sepsw" type="number" step="any" min="0" value="1.6" inputmode="decimal"></div>
+          <div class="fila-opc"><span>Apertura de raíz · soldadura a tope BW (mm)</span><input aria-label="Apertura de raíz, soldadura a tope BW, en milímetros" id="in-apertura" type="number" step="any" min="0" value="1.6" inputmode="decimal"></div>
+          <div class="fila-opc"><span>Separación · socket weld SW (mm)</span><input aria-label="Separación socket weld SW, en milímetros" id="in-sepsw" type="number" step="any" min="0" value="1.6" inputmode="decimal"></div>
           <button class="btn ancho ambar" onclick="generarJuntas()"><svg class="ico" data-ico="check"></svg>Generar juntas soldadas automáticas</button>
           <button class="btn ancho" onclick="openConsumableModal()"><svg class="ico" data-ico="plus"></svg>Añadir consumible al BOM</button>
           <button class="btn ancho peligro" onclick="clearCanvas()"><svg class="ico" data-ico="trash"></svg>Limpiar todo el plano</button>
@@ -447,17 +487,17 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
               </div>
             </div>
             <div class="r2">
-              <div class="campo"><label>Cliente</label><input class="tech-input" data-h="cliente"></div>
-              <div class="campo"><label>Proyecto</label><input class="tech-input" data-h="proyecto"></div>
-              <div class="campo"><label>Dibujo / Línea N°</label><input class="tech-input" data-h="linea"></div>
-              <div class="campo"><label>Fecha</label><input class="tech-input" type="date" data-h="fecha"></div>
-              <div class="campo"><label>Consecutivo</label><input class="tech-input" data-h="consecutivo"></div>
+              <div class="campo"><label>Cliente</label><input class="tech-input" aria-label="Cliente" data-h="cliente"></div>
+              <div class="campo"><label>Proyecto</label><input class="tech-input" aria-label="Proyecto" data-h="proyecto"></div>
+              <div class="campo"><label>Dibujo / Línea N°</label><input class="tech-input" aria-label="Dibujo / Línea N°" data-h="linea"></div>
+              <div class="campo"><label>Fecha</label><input class="tech-input" aria-label="Fecha" type="date" data-h="fecha"></div>
+              <div class="campo"><label>Consecutivo</label><input class="tech-input" aria-label="Consecutivo" data-h="consecutivo"></div>
             </div>
             <div class="r3">
-              <div class="campo"><label>Diámetro nominal (NPS)</label><input class="tech-input" data-h="nps"></div>
-              <div class="campo"><label>Especificación de material</label><input class="tech-input" data-h="spec"></div>
-              <div class="campo"><label>Escala</label><input class="tech-input" id="txt-escala" readonly tabindex="-1"></div>
-              <div class="campo"><label>Fluido / Servicio · Prueba</label><input class="tech-input" data-h="servicio"></div>
+              <div class="campo"><label>Diámetro nominal (NPS)</label><input class="tech-input" aria-label="Diámetro nominal (NPS)" data-h="nps"></div>
+              <div class="campo"><label>Especificación de material</label><input class="tech-input" aria-label="Especificación de material" data-h="spec"></div>
+              <div class="campo"><label>Escala</label><input class="tech-input" aria-label="Escala" id="txt-escala" readonly tabindex="-1"></div>
+              <div class="campo"><label>Fluido / Servicio · Prueba</label><input class="tech-input" aria-label="Fluido / Servicio · Prueba" data-h="servicio"></div>
             </div>
           </div>
 
@@ -485,10 +525,10 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
 
           <!-- 4. PIE: NOTAS Y FIRMAS -->
           <div class="pie">
-            <div class="campo"><label>Notas / Observaciones</label><input class="tech-input" data-h="notas"></div>
-            <div class="campo"><label>Elaboró</label><input class="tech-input" data-h="elaboro"><div class="firma-linea">Nombre y firma</div></div>
-            <div class="campo"><label>Revisó</label><input class="tech-input" data-h="reviso"><div class="firma-linea">Nombre y firma</div></div>
-            <div class="campo"><label>Aprobó</label><input class="tech-input" data-h="aprobo"><div class="firma-linea">Nombre y firma</div></div>
+            <div class="campo"><label>Notas / Observaciones</label><input class="tech-input" aria-label="Notas / Observaciones" data-h="notas"></div>
+            <div class="campo"><label>Elaboró</label><input class="tech-input" aria-label="Elaboró" data-h="elaboro"><div class="firma-linea">Nombre y firma</div></div>
+            <div class="campo"><label>Revisó</label><input class="tech-input" aria-label="Revisó" data-h="reviso"><div class="firma-linea">Nombre y firma</div></div>
+            <div class="campo"><label>Aprobó</label><input class="tech-input" aria-label="Aprobó" data-h="aprobo"><div class="firma-linea">Nombre y firma</div></div>
           </div>
         </div>
       </div>
@@ -514,13 +554,13 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
 
 <div id="aviso" class="no-print" role="status"></div>
 <div id="tarjeta-version" class="no-print" role="alert" hidden>
-  <div style="font-size:22px">⏲️</div>
+  <div style="font-size:22px" aria-hidden="true">🔄</div>
   <div style="flex:1"><b>Nueva versión disponible</b><div id="tarjeta-version-txt" style="font-size:12px;color:var(--s300)">Actualice para usar los últimos cambios. Su dibujo queda guardado.</div></div>
   <button class="btn ambar" onclick="location.reload()">Actualizar ahora</button>
   <button class="btn" onclick="document.getElementById('tarjeta-version').hidden = true" aria-label="Más tarde">Más tarde</button>
 </div>
 <div id="tablero" class="tablero no-print" hidden></div>
-<div id="modal" class="modal no-print" hidden>
+<div id="modal" class="modal no-print" hidden role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
   <form class="modal-card" id="modal-form" onsubmit="return false" novalidate>
     <h3 id="modal-titulo"></h3>
     <div id="modal-cuerpo"></div>
@@ -2633,7 +2673,7 @@ function renderBOM(filas) {
       const cant = esLongitud(f.uni) ? f2(f.cant) : String(f.cant);
       if (f.consumible) return `<tr data-key="${esc(f.key)}"><td class="c">${n}</td>
         <td class="c"><select data-cons="uni" aria-label="Unidad">${UNIDADES.map(u => `<option${u === f.uni ? ' selected' : ''}>${u}</option>`).join('')}</select></td>
-        <td><div style="display:flex;height:100%"><input data-cons="desc" value="${esc(f.desc)}" aria-label="Descripción"><button class="quitar no-print" data-quitar="${f.id}" title="Quitar consumible">×</button></div></td>
+        <td><div style="display:flex;height:100%"><input data-cons="desc" value="${esc(f.desc)}" aria-label="Descripción"><button class="quitar no-print" data-quitar="${f.id}" title="Quitar consumible" aria-label="Quitar consumible">×</button></div></td>
         <td class="r"><input data-cons="cant" value="${esc(cant)}" inputmode="decimal" aria-label="Cantidad"></td></tr>`;
       return `<tr data-key="${esc(f.key)}" class="${f.ajustado ? 'ajustado' : ''}"><td class="c">${n}</td><td class="c">${f.uni}</td>
         <td title="${esc(f.desc)}">${esc(f.desc)}</td>
@@ -3730,7 +3770,7 @@ async function abrirObras() {
       ${actual ? '' : `<button type="button" class="btn" data-ob="abrir" data-id="${esc(L.id)}">Abrir</button>`}
       ${puedeMover() ? `<button type="button" class="btn" data-ob="mover" data-id="${esc(L.id)}" title="Mover a otra obra">⇄</button>` : ''}
       <button type="button" class="btn" data-ob="duplicar" data-id="${esc(L.id)}" title="Duplicar">⧉</button>
-      <button type="button" class="btn" data-ob="borrar" data-id="${esc(L.id)}" title="Borrar" style="color:#f87171">✕</button></div>`; };
+      <button type="button" class="btn" data-ob="borrar" data-id="${esc(L.id)}" title="Borrar línea" aria-label="Borrar línea" style="color:#fca5a5;margin-left:6px">✕</button></div>`; };
   abrirModal({
     titulo: 'Obras y líneas (isométricos)',
     html: `<p>Las líneas se guardan solas en este equipo${nube.activa ? ' y, con señal, <b>suben solas a la nube</b> (Firebase): con su usuario se ven en cualquier equipo' : ''}. Toque <b>Abrir</b> para cambiar de isométrico. <b>Respaldo en OneDrive</b> deja la obra en la carpeta <b>Isometricos</b> de OneDrive (planos, listados, QC-F-004, QC-F-015 y un respaldo para Importar).${nube.activa ? '' : ' Para pasar una obra a otro equipo use <b>Exportar obra</b> y en el otro equipo <b>Importar</b>.'}</p>
@@ -4155,7 +4195,7 @@ async function abrirSoldadores() {
     <div style="display:grid;grid-template-columns:90px 1fr 34px;gap:6px;align-items:end">
       <div><label>Estampa *</label><input data-f="estampa" maxlength="12" value="${esc(s.estampa || '')}" placeholder="S-01"></div>
       <div><label>Nombre</label><input data-f="nombre" maxlength="40" value="${esc(s.nombre || '')}"></div>
-      <button type="button" class="btn" data-sdborrar="1" title="Quitar" style="color:#f87171">✕</button></div>
+      <button type="button" class="btn" data-sdborrar="1" title="Quitar soldador" aria-label="Quitar soldador" style="color:#fca5a5">✕</button></div>
     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">
       <div><label>Procesos</label><input data-f="procesos" maxlength="30" value="${esc(s.procesos || '')}" placeholder="GTAW/SMAW"></div>
       <div><label>Ø mínimo</label><select data-f="dMin">${opcionesSel(NPS_LISTA.map(n => [n, n]), s.dMin, '—')}</select></div>
@@ -4321,26 +4361,37 @@ function pantallaIngreso(msg) {
   let el = $('pantalla-ingreso');
   if (!el) { el = document.createElement('div'); el.id = 'pantalla-ingreso'; document.body.appendChild(el); }
   el.innerHTML = `<form class="ingreso-caja" onsubmit="return false">
-      <div style="font:900 20px var(--sans);color:#fff;background:#dc2626;border-radius:10px;padding:8px 14px;text-align:center;margin-bottom:14px">INDÍMON CAD</div>
-      <label>Correo</label><input id="ing-correo" type="email" autocomplete="username" required>
-      <label>Clave</label><input id="ing-clave" type="password" autocomplete="current-password" required>
-      <div id="ing-msg" style="min-height:18px;font-size:12px;color:#fca5a5;margin:8px 0">${esc(msg || '')}</div>
+      <div style="font:900 20px var(--sans);color:#fff;letter-spacing:.06em;text-align:center;margin-bottom:4px">INDÍMON <span style="color:var(--marca)">CAD</span></div>
+      <div style="font-size:12px;color:var(--s400);text-align:center;margin-bottom:6px">Bocetos isométricos · DP-F-009</div>
+      <label for="ing-correo">Correo</label><input id="ing-correo" type="email" autocomplete="username" inputmode="email" required>
+      <label for="ing-clave">Clave</label>
+      <div style="position:relative"><input id="ing-clave" type="password" autocomplete="current-password" required style="padding-right:84px">
+        <button type="button" class="btn" id="ing-ver" aria-pressed="false" aria-label="Mostrar clave" style="position:absolute;right:4px;top:50%;transform:translateY(-50%);min-height:36px;font-size:12px">Ver</button></div>
+      <div id="ing-msg" role="alert" aria-live="assertive" style="min-height:18px;font-size:13px;color:#fca5a5;margin:8px 0">${esc(msg || '')}</div>
       <button type="submit" class="btn ancho ambar" id="ing-entrar">Ingresar</button>
       <button type="button" class="btn ancho" id="ing-olvido" style="margin-top:6px">Olvidé mi clave</button>
       <div style="font-size:11px;color:var(--s400);margin-top:10px;text-align:center">Solo usuarios autorizados por INDIMON S.A.S.</div></form>`;
   el.hidden = false;
+  /* mensaje del ingreso: verde si es una confirmación, rojo si es un problema (antes quedaba verde tras un error) */
+  const msgIng = (txt, ok) => { const m = $('ing-msg'); if (!m) return; m.style.color = ok ? '#86efac' : '#fca5a5'; m.textContent = txt; };
+  $('ing-ver').onclick = () => {
+    const c = $('ing-clave'), ver = c.type === 'password';
+    c.type = ver ? 'text' : 'password'; $('ing-ver').textContent = ver ? 'Ocultar' : 'Ver';
+    $('ing-ver').setAttribute('aria-pressed', String(ver)); $('ing-ver').setAttribute('aria-label', ver ? 'Ocultar clave' : 'Mostrar clave');
+  };
+  setTimeout(() => { const c = $('ing-correo'); if (c && !c.value) c.focus(); }, 50);
   el.querySelector('form').addEventListener('submit', async ev => {
     ev.preventDefault();
     const correo = $('ing-correo').value.trim(), clave = $('ing-clave').value;
-    $('ing-msg').textContent = 'Ingresando…'; $('ing-entrar').disabled = true;
+    msgIng('Ingresando…', true); $('ing-entrar').disabled = true;
     try { await nube.auth.signInWithEmailAndPassword(correo, clave); }
-    catch (e) { $('ing-msg').textContent = /wrong-password|invalid-credential|user-not-found|invalid-login/.test(e.code || '') ? 'Correo o clave incorrectos' : /network/.test(e.code || '') ? 'Sin internet: el primer ingreso necesita conexión' : 'No se pudo ingresar: ' + (e.code || e.message); }
+    catch (e) { msgIng(/wrong-password|invalid-credential|user-not-found|invalid-login/.test(e.code || '') ? 'Correo o clave incorrectos' : /network/.test(e.code || '') ? 'Sin internet: el primer ingreso necesita conexión' : /too-many-requests/.test(e.code || '') ? 'Demasiados intentos. Espere unos minutos o use «Olvidé mi clave».' : 'No se pudo ingresar. Revise la conexión e intente de nuevo. (' + (e.code || e.message) + ')'); }
     finally { if ($('ing-entrar')) $('ing-entrar').disabled = false; }
   });
   $('ing-olvido').onclick = async () => {
-    const correo = $('ing-correo').value.trim(); if (!correo) { $('ing-msg').textContent = 'Escriba su correo y toque de nuevo'; return; }
-    try { await nube.auth.sendPasswordResetEmail(correo); $('ing-msg').style.color = '#86efac'; $('ing-msg').textContent = 'Le enviamos un correo para cambiar la clave'; }
-    catch (e) { $('ing-msg').textContent = 'No se pudo enviar el correo: ' + (e.code || e.message); }
+    const correo = $('ing-correo').value.trim(); if (!correo) { msgIng('Escriba su correo arriba y toque de nuevo «Olvidé mi clave»'); $('ing-correo').focus(); return; }
+    try { await nube.auth.sendPasswordResetEmail(correo); msgIng('Le enviamos un correo para cambiar la clave', true); }
+    catch (e) { msgIng(/network/.test(e.code || '') ? 'Sin internet: no se pudo enviar el correo' : 'No se pudo enviar el correo. Revise que esté bien escrito. (' + (e.code || e.message) + ')'); }
   };
 }
 const quitarIngreso = () => { const el = $('pantalla-ingreso'); if (el) el.hidden = true; };
@@ -5461,20 +5512,42 @@ function toggleSidebar(abrir) {
   const s = $('tools-sidebar'), v = abrir === undefined ? !s.classList.contains('abierta') : abrir;
   s.classList.toggle('abierta', v); $('velo').hidden = !v;
 }
-function aviso(m, tipo, ms = 2200) {
-  const e = $('aviso'); e.textContent = m;
-  e.style.background = tipo === 'ok' ? '#047857' : tipo === 'error' ? '#b91c1c' : '#1e293b';
-  e.style.display = 'block'; clearTimeout(aviso.t); aviso.t = setTimeout(() => { e.style.display = 'none'; }, ms);
+/* Aviso breve. Los errores se anuncian como alerta, llevan icono (no solo color) y duran más:
+   con sol o guantes 2 s no alcanzan para leerlos. Tocar el aviso lo cierra. */
+function aviso(m, tipo, ms) {
+  const e = $('aviso');
+  e.textContent = (tipo === 'ok' ? '✓ ' : tipo === 'error' ? '✕ ' : '') + m;
+  e.className = 'no-print' + (tipo === 'ok' || tipo === 'error' ? ' ' + tipo : '');
+  e.setAttribute('role', tipo === 'error' ? 'alert' : 'status');
+  e.style.background = tipo === 'ok' ? 'var(--ok-fondo)' : tipo === 'error' ? 'var(--error-fondo)' : 'var(--s800)';
+  const dur = ms || (tipo === 'error' ? 6000 : 3000);
+  e.style.display = 'block'; clearTimeout(aviso.t); aviso.t = setTimeout(() => { e.style.display = 'none'; }, dur);
 }
-let modalCfg = null;
+$('aviso').addEventListener('click', () => { $('aviso').style.display = 'none'; });
+let modalCfg = null, focoAntesModal = null;
 function abrirModal(cfg) {
   modalCfg = cfg;
+  if (!focoAntesModal) focoAntesModal = document.activeElement;
   $('modal-titulo').textContent = cfg.titulo; $('modal-cuerpo').innerHTML = cfg.html;
   $('modal-ok').textContent = cfg.okTxt || 'Aceptar'; $('modal-cancelar').hidden = !!cfg.sinCancelar;
   $('modal').hidden = false;
   if (cfg.alAbrir) cfg.alAbrir(); else setTimeout(() => $('modal-ok').focus(), 30);
 }
-function cerrarModal() { $('modal').hidden = true; modalCfg = null; }
+function cerrarModal() {
+  $('modal').hidden = true; modalCfg = null;
+  /* devuelve el foco al botón que abrió la ventana (teclado y lectores de pantalla) */
+  const f = focoAntesModal; focoAntesModal = null;
+  if (f && document.contains(f) && typeof f.focus === 'function') f.focus({ preventScroll: true });
+}
+/* Con la ventana abierta, Tab no se escapa a la hoja ni al panel de atrás */
+$('modal').addEventListener('keydown', ev => {
+  if (ev.key !== 'Tab') return;
+  const foc = [...$('modal').querySelectorAll('button,select,input,textarea,a[href],[tabindex]:not([tabindex="-1"])')].filter(x => !x.disabled && !x.hidden && x.offsetParent !== null);
+  if (!foc.length) return;
+  const pri = foc[0], ult = foc[foc.length - 1];
+  if (ev.shiftKey && document.activeElement === pri) { ev.preventDefault(); ult.focus(); }
+  else if (!ev.shiftKey && document.activeElement === ult) { ev.preventDefault(); pri.focus(); }
+});
 $('modal-form').addEventListener('submit', () => { const cfg = modalCfg; if (cfg && cfg.alAceptar && cfg.alAceptar() === false) return; cerrarModal(); });
 $('modal-cancelar').addEventListener('click', cerrarModal);
 $('modal').addEventListener('pointerdown', e => { if (e.target === $('modal') && !(modalCfg && modalCfg.sinCancelar)) cerrarModal(); });
