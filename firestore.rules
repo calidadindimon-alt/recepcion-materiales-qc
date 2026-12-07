@@ -26,12 +26,33 @@ service cloud.firestore {
     match /config/tarifas {
       allow read, write: if admin();
     }
+    // Lo que escribe un técnico en una línea: solo los campos que usa la app, firmado con su propia cuenta
+    // (uid, correo y nombre de su perfil: no puede hacerse pasar por otro) y sin la marca «borrada»
+    // (borrar líneas es solo del administrador).
+    function lineaDeTecnico() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['obraId', 'obra', 'linea', 'datos', 'bom', 'numJ', 'actualizado', 'por', 'porNombre', 'uid'])
+        && d.keys().hasAll(['obraId', 'obra', 'datos', 'actualizado', 'por', 'porNombre', 'uid'])
+        && d.uid == request.auth.uid
+        && d.por == request.auth.token.email
+        // la app firma con el nombre del perfil o, si no tiene, con el correo
+        && (d.porNombre == perfil().get('nombre', '') || d.porNombre == request.auth.token.email)
+        && d.obraId is string && d.obra is string && d.obra.size() <= 200
+        && (!('linea' in d) || (d.linea is string && d.linea.size() <= 200))
+        && d.datos is string && d.datos.size() <= 1000000
+        && (!('bom' in d) || d.bom is string)
+        && (!('numJ' in d) || d.numJ is string)
+        && d.actualizado is string && d.actualizado.size() <= 40;
+    }
     match /lineas/{id} {
       allow read: if admin() || (resource != null && asignada(resource.data.obraId));
-      allow create: if admin() || asignada(request.resource.data.obraId);
-      // al editar, el técnico debe tener asignada la obra actual de la línea y no puede moverla a otra
+      allow create: if admin() || (asignada(request.resource.data.obraId) && lineaDeTecnico());
+      // al editar, el técnico debe tener asignada la obra actual de la línea, no puede moverla a otra
+      // ni revivir una línea que el administrador borró
       allow update: if admin() || (asignada(resource.data.obraId)
-        && request.resource.data.obraId == resource.data.obraId);
+        && request.resource.data.obraId == resource.data.obraId
+        && resource.data.get('borrada', false) != true
+        && lineaDeTecnico());
       allow delete: if admin();
     }
   }
