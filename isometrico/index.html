@@ -13,8 +13,11 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<!-- SheetJS con estilos (xlsx-js-style) para exportar .xlsx con formato: copia local para trabajo sin internet; si falta, se intenta el CDN -->
-<script src="vendor/xlsx.bundle.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js';document.head.appendChild(s)"></script>
+<!-- Política de seguridad: solo se ejecuta código de esta misma página y solo se conecta con los servicios que la app usa
+     (Firebase, Supabase, Microsoft/OneDrive). Si un dato malicioso llegara a inyectarse, no podría enviar nada a otro sitio. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://nlbzhdqfiyrlhpiinbuh.supabase.co https://graph.microsoft.com https://login.microsoftonline.com https://*.sharepoint.com https://*.1drv.com https://*.livefilestore.com https://*.live.com https://api.onedrive.com; frame-src https://indimon-cad.firebaseapp.com https://login.microsoftonline.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<!-- SheetJS con estilos (xlsx-js-style) para exportar .xlsx con formato: copia local (sin CDN, para no ejecutar código de terceros) -->
+<script src="vendor/xlsx.bundle.js"></script>
 <style>
 /* =====================================================================
    ESTILOS DE LA APLICACIÓN (barra, panel lateral, ventanas) — sin CDN
@@ -870,7 +873,7 @@ const esLongitud = u => u === 'ML' || u === 'm' || u === 'PIE';
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v69';               // subir junto con VERSION en sw.js en cada publicación
+const APP_VERSION = 'v70';               // subir junto con VERSION en sw.js en cada publicación
 const APP_FECHA = '2026-12-04T16:00';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
@@ -1872,17 +1875,41 @@ function componenteValido(c) {
   if (!c || typeof c !== 'object' || !TIPOS[c.type] || typeof c.id !== 'string' || !ID_SEGURO.test(c.id) || !Array.isArray(c.coords)) return false;
   if (!c.coords.every(p => Array.isArray(p) && p.every(v => v !== null && v !== '' && Number.isFinite(Number(v))))) return false;
   c.coords = c.coords.map(p => p.map(Number));
+  if (c.pendiente != null) {
+    const v = Number(c.pendiente && c.pendiente.valor);
+    if (Number.isFinite(v) && v > 0) c.pendiente = { valor: v, haciaFin: c.pendiente.haciaFin !== false }; else delete c.pendiente;
+  }
+  if (c.num != null && !Number.isFinite(Number(c.num))) delete c.num;
   return true;
 }
+/* Todo lo que llega de fuera (archivo importado, nube, borrador) pasa por aquí antes de usarse: ningún texto
+   conserva < ni > (no puede abrir etiquetas HTML aunque una pantalla olvide escapar) y se descartan las claves
+   __proto__/constructor/prototype. Las comillas se dejan porque son medidas reales (2"). */
+const CLAVES_PROHIBIDAS = new Set(['__proto__', 'constructor', 'prototype']);
+function limpiarTextos(v, prof = 0) {
+  if (prof > 14) return undefined;
+  if (typeof v === 'string') return v.replace(/</g, '‹').replace(/>/g, '›');
+  if (Array.isArray(v)) return v.map(x => limpiarTextos(x, prof + 1));
+  if (v && typeof v === 'object') {
+    const o = {};
+    for (const k of Object.keys(v)) if (!CLAVES_PROHIBIDAS.has(k)) o[k] = limpiarTextos(v[k], prof + 1);
+    return o;
+  }
+  return v;
+}
+const idSeguro = v => typeof v === 'string' && ID_SEGURO.test(v);
 function aplicarProyecto(o) {
-  Object.assign(estado.cabecera, o.cabecera || {});
+  o = limpiarTextos(o) || {};
+  /* cabecera: solo textos (un objeto-celda con fórmula no debe llegar al Excel) */
+  const cab = o.cabecera && typeof o.cabecera === 'object' ? o.cabecera : {};
+  for (const k of Object.keys(cab)) if (typeof cab[k] === 'string' || typeof cab[k] === 'number') estado.cabecera[k] = String(cab[k]).slice(0, 300);
   estado.escala = Number(o.escala) > 0 ? Number(o.escala) : 0.5;
   estado.unidad = o.unidad === 'm' ? 'm' : 'mm';
   estado.cotas = ['cc', 'corte', 'ambas'].includes(o.cotas) ? o.cotas : 'ambas';
   estado.descontar = o.descontar !== false;
   estado.uniTubo = o.uniTubo === 'PIE' ? 'PIE' : 'ML';
   estado.qc = o.qc && typeof o.qc === 'object' ? o.qc : {};
-  estado.lineaId = typeof o.lineaId === 'string' ? o.lineaId : null;
+  estado.lineaId = idSeguro(o.lineaId) ? o.lineaId : null;
   estado.apertura = Number(o.apertura) >= 0 ? Number(o.apertura) : 1.6;
   estado.sepSW = Number(o.sepSW) >= 0 ? Number(o.sepSW) : 1.6;
   estado.catalogoPropio = Array.isArray(o.catalogoPropio) ? o.catalogoPropio.filter(it => it && /^u_/.test(it.id) && it.nombre) : [];
@@ -1893,7 +1920,7 @@ function aplicarProyecto(o) {
   estado.tamCota = ['chico', 'normal', 'grande'].includes(o.tamCota) ? o.tamCota : 'normal';
   if (o.trazo && typeof o.trazo === 'object') estado.trazo = { modo: ['iso', '15', '5', '1'].includes(o.trazo.modo) ? o.trazo.modo : 'iso', plano: PLANOS[o.trazo.plano] ? o.trazo.plano : 'H' };
   estado.components = (o.components || []).filter(componenteValido);
-  estado.consumibles = Array.isArray(o.consumibles) ? o.consumibles : [];
+  estado.consumibles = Array.isArray(o.consumibles) ? o.consumibles.filter(f => f && typeof f === 'object' && idSeguro(f.id)) : [];
   estado.ajustes = o.ajustes && typeof o.ajustes === 'object' ? o.ajustes : {};
 }
 function actualizarTodo() {
@@ -2706,7 +2733,7 @@ function renderBOM(filas) {
       const cant = esLongitud(f.uni) ? f2(f.cant) : String(f.cant);
       if (f.consumible) return `<tr data-key="${esc(f.key)}"><td class="c">${n}</td>
         <td class="c"><select data-cons="uni" aria-label="Unidad">${UNIDADES.map(u => `<option${u === f.uni ? ' selected' : ''}>${u}</option>`).join('')}</select></td>
-        <td><div style="display:flex;height:100%"><input data-cons="desc" value="${esc(f.desc)}" aria-label="Descripción"><button class="quitar no-print" data-quitar="${f.id}" title="Quitar consumible" aria-label="Quitar consumible">×</button></div></td>
+        <td><div style="display:flex;height:100%"><input data-cons="desc" value="${esc(f.desc)}" aria-label="Descripción"><button class="quitar no-print" data-quitar="${esc(f.id)}" title="Quitar consumible" aria-label="Quitar consumible">×</button></div></td>
         <td class="r"><input data-cons="cant" value="${esc(cant)}" inputmode="decimal" aria-label="Cantidad"></td></tr>`;
       return `<tr data-key="${esc(f.key)}" class="${f.ajustado ? 'ajustado' : ''}"><td class="c">${n}</td><td class="c">${f.uni}</td>
         <td title="${esc(f.desc)}">${esc(f.desc)}</td>
@@ -2982,7 +3009,7 @@ const opcionesSel = (lista, val, vacio) => (vacio !== undefined ? `<option value
 function panelJunta(c) {
   const r = regJ(c), k = (c.reps || []).length, ej = estadoRegistro(r), [nom, col] = ESTADOS_JUNTA[ej], num = numeracionSoldaduras().get(c.id) || 0;
   const avisos = [...avisosSoldador(c, r, 'raiz'), ...avisosSoldador(c, r, 'pres')];
-  const historia = registrosJunta(c).slice(0, -1).map((x, i) => `${etiquetaJ(num, i)}: ${ESTADOS_JUNTA[estadoRegistro(x)][0].toLowerCase()}${x.fecha ? ' ' + fechaDMY(x.fecha) : ''}${x.raiz ? ' · ' + esc(x.raiz) : ''}`).join('<br>');
+  const historia = registrosJunta(c).slice(0, -1).map((x, i) => `${etiquetaJ(num, i)}: ${ESTADOS_JUNTA[estadoRegistro(x)][0].toLowerCase()}${x.fecha ? ' ' + esc(fechaDMY(x.fecha)) : ''}${x.raiz ? ' · ' + esc(x.raiz) : ''}`).join('<br>');
   return `<div style="margin:6px 0;font-weight:800;color:${col}">● ${etiquetaJ(num, k)} · ${nom}</div>${datalistPersonal()}
     ${historia ? `<div style="font-size:11px;color:var(--s400);margin-bottom:4px">${historia}</div>` : ''}
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
@@ -3144,7 +3171,7 @@ function elementosJunta(w) {
 }
 function cargarScript(src) { return new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ko; document.head.appendChild(s); }); }
 async function cargarExcelJS() {
-  if (!window.ExcelJS) { try { await cargarScript('vendor/exceljs.min.js'); } catch (_) { await cargarScript('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js'); } }
+  if (!window.ExcelJS) { try { await cargarScript('vendor/exceljs.min.js'); } catch (_) { /* sin la copia local no se usa un CDN: se avisa abajo */ } }
   if (!window.ExcelJS) throw new Error('no cargó la librería de Excel');
   return window.ExcelJS;
 }
@@ -4188,6 +4215,18 @@ async function respaldoOneDrive(obra, conFotos) {
   } catch (e) { aviso(`Se subieron ${k - 1} de ${archivos.length} archivos. ${e.message}`, 'error', 8000); return; }
   aviso(`Respaldo listo en OneDrive: ${carpeta} · ${lineas.length} líneas · ${archivos.length} archivos`, 'ok', 7000);
 }
+const MAX_IMPORTAR = 80e6;   // tope por archivo .json (una obra con fotos ronda pocos MB)
+/* Foto que viene en un archivo de obra: solo campos conocidos, ids seguros, números de verdad e imagen base64 real */
+function fotoImportada(ft) {
+  if (!ft || typeof ft !== 'object' || !idSeguro(ft.id) || typeof ft.data !== 'string') return null;
+  if (ft.data.length > 15e6 || !/^[A-Za-z0-9+/]+={0,2}$/.test(ft.data)) return null;
+  const tipoMime = /^image\/(jpeg|png|webp)$/.test(ft.tipoMime || '') ? ft.tipoMime : 'image/jpeg';
+  let a; try { const bin = atob(ft.data); a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); } catch (_) { return null; }
+  const num = v => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : 0);
+  return { id: ft.id, linea: idSeguro(ft.linea) ? ft.linea : null, weld: idSeguro(ft.weld) ? ft.weld : null, rep: num(ft.rep),
+    tipo: String(ft.tipo || 'Foto').slice(0, 60), fecha: /^\d{4}-\d{2}-\d{2}T[\d:.]+Z?$/.test(ft.fecha || '') ? ft.fecha : new Date().toISOString(),
+    w: num(ft.w), h: num(ft.h), blob: new Blob([a], { type: tipoMime }) };
+}
 /* Importa obras completas o proyectos sueltos (.json); si la línea ya existe se queda la versión más reciente */
 async function importarArchivos(files) {
   let nuevas = 0, actualizadas = 0, iguales = 0, nFotos = 0, nSold = 0;
@@ -4202,17 +4241,18 @@ async function importarArchivos(files) {
     prev ? actualizadas++ : nuevas++;
   };
   for (const f of files) {
-    const o = JSON.parse(await f.text());
+    if (f.size > MAX_IMPORTAR) throw new Error(f.name + ' pesa más de ' + Math.round(MAX_IMPORTAR / 1e6) + ' MB');
+    const o = limpiarTextos(JSON.parse(await f.text()));
     if (o && o.formato === 'INDIMON-OBRA') {
-      for (const L of o.lineas || []) if (L && L.datos && Array.isArray(L.datos.components)) await meter(L.id, L.datos, L.actualizado);
-      for (const s of o.soldadores || []) if (s && s.estampa && !soldadores.some(x => x.estampa.toUpperCase() === String(s.estampa).toUpperCase())) { soldadores.push(s); nSold++; }
+      for (const L of (o.lineas || []).slice(0, 2000)) if (L && idSeguro(L.id) && L.datos && Array.isArray(L.datos.components)) await meter(L.id, L.datos, L.actualizado);
+      for (const s of (o.soldadores || []).slice(0, 1000)) if (s && typeof s === 'object' && (typeof s.estampa === 'string' || typeof s.estampa === 'number') && !soldadores.some(x => x.estampa.toUpperCase() === String(s.estampa).toUpperCase())) { soldadores.push({ ...s, estampa: String(s.estampa).slice(0, 20) }); nSold++; }
       if (nSold) guardarSoldadores();
       const ya = new Set((await bdOp('fotos', 'readonly', s => s.getAllKeys())) || []);
-      for (const ft of o.fotos || []) if (ft && ft.id && ft.data && !ya.has(ft.id)) {
-        const bin = atob(ft.data), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
-        const { data, tipoMime, ...resto } = ft; await bdOp('fotos', 'readwrite', s => s.put({ ...resto, blob: new Blob([a], { type: tipoMime || 'image/jpeg' }) })); nFotos++;
+      for (const ft of (o.fotos || []).slice(0, 5000)) {
+        const foto = fotoImportada(ft); if (!foto || ya.has(foto.id)) continue;
+        await bdOp('fotos', 'readwrite', s => s.put(foto)); nFotos++;
       }
-    } else if (o && Array.isArray(o.components)) await meter(o.lineaId || nuevoId(), o, o.guardado || new Date().toISOString());
+    } else if (o && Array.isArray(o.components)) await meter(idSeguro(o.lineaId) ? o.lineaId : nuevoId(), o, o.guardado || new Date().toISOString());
     else throw new Error(f.name + ' no es un proyecto ni una obra de INDIMON CAD');
   }
   aviso(`Importado: ${nuevas} líneas nuevas, ${actualizadas} actualizadas${iguales ? `, ${iguales} sin cambios (la del equipo es igual o más reciente)` : ''}${nFotos ? `, ${nFotos} fotos` : ''}${nSold ? `, ${nSold} soldadores` : ''}`, 'ok', 6000);
@@ -4328,7 +4368,7 @@ async function pintarFotos(c) {
   if (!$('fotos-junta') || seleccion !== c.id) return;
   urlsFotos.forEach(u => URL.revokeObjectURL(u)); urlsFotos = [];
   $('fotos-junta').innerHTML = fotos.length ? fotos.map(f => { const u = URL.createObjectURL(f.blob); urlsFotos.push(u);
-    return `<button type="button" class="foto-mini" data-foto="${f.id}" title="${esc(f.tipo)}"><img src="${u}" alt=""><span>${esc(f.tipo.split(' ')[0])}${f.rep ? ' R' + f.rep : ''}</span></button>`; }).join('')
+    return `<button type="button" class="foto-mini" data-foto="${esc(f.id)}" title="${esc(f.tipo)}"><img src="${u}" alt=""><span>${esc(f.tipo.split(' ')[0])}${f.rep ? ' R' + esc(f.rep) : ''}</span></button>`; }).join('')
     : '<span style="font-size:11px;color:var(--s400)">Sin fotos</span>';
 }
 async function verFoto(id) {
@@ -4337,7 +4377,7 @@ async function verFoto(id) {
   abrirModal({
     titulo: `Foto ${c ? etiquetaJ(num.get(c.id) || 0, f.rep) : ''} · ${f.tipo}`,
     html: `<img src="${u}" alt="" style="width:100%;border-radius:8px;display:block">
-      <p style="margin-top:6px">${fechaDMY(f.fecha.slice(0, 10))} ${f.fecha.slice(11, 16)} · ${f.w}×${f.h} px · ${Math.round(f.blob.size / 1024)} kB</p>
+      <p style="margin-top:6px">${esc(fechaDMY(f.fecha.slice(0, 10)))} ${esc(f.fecha.slice(11, 16))} · ${Number(f.w) | 0}×${Number(f.h) | 0} px · ${Math.round(f.blob.size / 1024)} kB</p>
       <button type="button" class="btn" id="foto-borrar" style="color:#f87171">Borrar foto</button>`,
     okTxt: 'Cerrar',
     alAbrir: () => { $('foto-borrar').onclick = async () => {
@@ -4640,9 +4680,10 @@ async function bajarLineasNube() {
       continue;
     }
     /* si no, la nube cambió después de la copia de este equipo (o la copia es vieja): gana la nube */
-    let datos; try { datos = JSON.parse(r.datos); } catch (_) { continue; }
+    if (!idSeguro(r.id)) continue;
+    let datos; try { datos = limpiarTextos(JSON.parse(r.datos)); } catch (_) { continue; }
     let bom = null, numJ = null; try { bom = r.bom ? JSON.parse(r.bom) : null; numJ = r.numJ ? JSON.parse(r.numJ) : null; } catch (_) { /* se recalculan */ }
-    await bdOp('lineas', 'readwrite', s => s.put({ id: r.id, obra: r.obra, linea: r.linea, datos, bom, numJ, actualizado: r.actualizado, base: r.actualizado, por: r.porNombre || r.por }));
+    await bdOp('lineas', 'readwrite', s => s.put(limpiarTextos({ id: r.id, obra: r.obra, linea: r.linea, datos, bom, numJ, actualizado: r.actualizado, base: r.actualizado, por: r.porNombre || r.por })));
     /* la línea abierta en este equipo es más vieja que la de la nube: se cambia por la de la nube (si no, al guardar pisaría lo de otro equipo) */
     if (r.id === estado.lineaId) {
       aplicarProyecto(JSON.parse(JSON.stringify(datos))); estado.lineaId = r.id; seleccion = null;
@@ -4846,7 +4887,7 @@ function renderPanelSeleccion() {
     ${c.type === 'pipe' && c.coords.some(P => cabezal(P, c)) ? `<label style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:12px;color:var(--s200)"><input type="checkbox" data-p="pad" style="width:18px;height:18px"${c.pad ? ' checked' : ''}> Inserción con pad de refuerzo (silla)</label>` : ''}
     ${c.type === 'pipe' ? `<label style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:12px;color:var(--s200)"><input type="checkbox" data-p="sinCota" style="width:18px;height:18px"${c.sinCota ? ' checked' : ''}> Ocultar cota de este tramo</label>` : ''}
     ${panelUbicacion(c)}
-    ${c.type === 'pipe' ? `<label>Pendiente</label><button class="btn" style="width:100%" data-acc="pend">${c.pendiente ? `PEND. ${c.pendiente.valor}% · baja hacia el ${c.pendiente.haciaFin === false ? 'inicio' : 'final'}` : 'Agregar pendiente'}</button>` : ''}
+    ${c.type === 'pipe' ? `<label>Pendiente</label><button class="btn" style="width:100%" data-acc="pend">${c.pendiente ? `PEND. ${esc(c.pendiente.valor)}% · baja hacia el ${c.pendiente.haciaFin === false ? 'inicio' : 'final'}` : 'Agregar pendiente'}</button>` : ''}
     ${c.type === 'weld' ? panelJunta(c) : ''}
     ${c.type === 'weld' ? `<label>Número de junta${Number(c.num) > 0 ? ' · fijo' : ' · automático'}</label>
       <div style="display:flex;gap:5px;align-items:center"><span style="font:800 15px var(--mono)">W</span><input data-p="numJ" type="number" min="1" step="1" inputmode="numeric" value="${numeracionSoldaduras().get(c.id) || ''}" style="flex:1"></div>
@@ -5401,6 +5442,7 @@ function guardarProyecto() {
 $('in-proyecto').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try {
+    if (f.size > MAX_IMPORTAR) throw new Error('el archivo pesa más de ' + Math.round(MAX_IMPORTAR / 1e6) + ' MB');
     const o = JSON.parse(await f.text());
     if (!o || !Array.isArray(o.components)) throw new Error('el archivo no es un proyecto DP-F-009');
     if (o.formato === 'INDIMON-OBRA') { await importarArchivos([f]); toggleSidebar(false); return; }
