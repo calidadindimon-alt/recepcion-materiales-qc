@@ -1,7 +1,7 @@
 /* Service worker de INDIMON CAD: guarda la app en el equipo para trabajar sin internet.
    Al publicar cambios, suba el número de VERSION para que los equipos descarguen la nueva copia. */
 const PREFIJO = 'indimon-cad-';
-const VERSION = PREFIJO + 'v69';
+const VERSION = PREFIJO + 'v70';
 const ARCHIVOS = [
   './', './index.html', './manifest.webmanifest', './vendor/xlsx.bundle.js',
   './vendor/exceljs.min.js', './vendor/msal-browser.min.js', './vendor/firebase-app-compat.js', './vendor/firebase-auth-compat.js', './vendor/firebase-firestore-compat.js', './plantillas/QC-F-004.xlsx', './plantillas/QC-F-015.xlsx', './plantillas/Maestro_Gerencia_Avance.xlsx',
@@ -24,7 +24,9 @@ self.addEventListener('fetch', e => {
   if (req.mode === 'navigate') {
     /* páginas: primero la red (para recibir actualizaciones); sin conexión, la copia guardada */
     e.respondWith(fetch(req).then(r => {
-      const copia = r.clone(); caches.open(VERSION).then(c => c.put('./index.html', copia)); return r;
+      /* solo se guarda una página buena de este sitio (no un error ni el portal de un wifi de obra) */
+      if (r.ok && r.type === 'basic' && (r.headers.get('content-type') || '').includes('text/html')) { const copia = r.clone(); caches.open(VERSION).then(c => c.put('./index.html', copia)); }
+      return r;
     }).catch(() => caches.match('./index.html')));
     return;
   }
