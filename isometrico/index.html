@@ -880,8 +880,8 @@ const esLongitud = u => u === 'ML' || u === 'm' || u === 'PIE';
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v72';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-09T15:00';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v73';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-09T17:00';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -3907,6 +3907,20 @@ async function accionObra(acc, id, obra) {
       if (L.id === estado.lineaId) { aviso('No se puede borrar la línea abierta: abra otra primero', 'error', 3500); return; }
       const enNube = nube.activa && nube.db && nube.perfil;
       if (enNube && !esAdmin()) {
+        /* antes de quitarla del equipo se comprueba que de verdad esté en la nube: si no está, quitarla la pierde para siempre */
+        const ref = nube.db.collection('lineas').doc(L.id);
+        const d = await ref.get().catch(e => leerSinPermiso(e));
+        if (!d || !d.exists) {
+          if (!d) { await confirmar({ titulo: 'No se pudo comprobar la nube', texto: `No hay conexión con la nube, así que no se sabe si la línea ${L.linea || '(sin número)'} ya está guardada allá.
+
+No se quita. Inténtelo de nuevo con señal.`, okTxt: 'Entendido', cancelarTxt: 'Cerrar' }); return; }
+          if (await confirmar({ titulo: `La línea ${L.linea || '(sin número)'} NO está en la nube`, texto: `Solo existe en este equipo. Si la quita, se pierde para siempre.
+
+Por eso no se quita. Súbala primero a la nube; después, si hace falta, el administrador la puede borrar.`, okTxt: 'Subir a la nube', cancelarTxt: 'Cancelar' })) {
+            aviso((await subirSiFalta(L)) ? `Línea ${L.linea || '(sin número)'} subida a la nube` : 'No se pudo subir: revise que la obra esté asignada a su usuario y que haya señal', 'ok', 5000);
+          }
+          return;
+        }
         if (!await confirmar({ titulo: `¿Quitar la línea ${L.linea || '(sin número)'} de este equipo?`, texto: `Obra: ${L.obra}.\n\nEn la nube sigue guardada: solo el administrador la puede borrar del todo.`, okTxt: 'Quitar de este equipo' })) return;
       } else if (!await confirmar({ titulo: `¿Borrar la línea ${L.linea || '(sin número)'}?`,
         texto: `Obra: ${L.obra}.\n\nSe borran la línea y sus fotos${enNube ? ' en este equipo y en la nube: desaparece de todos los equipos' : ' de este equipo'}. No se puede deshacer.`,

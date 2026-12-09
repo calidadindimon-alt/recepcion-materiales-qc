@@ -102,6 +102,26 @@ const ok = (nombre, cumple, detalle = '') => {
   ok('un técnico sube sus líneas nuevas aunque la nube no le deje leerlas antes',
     r5b.enNube.includes('nueva-tecnico-1') && r5b.enNube.includes('nueva-tecnico-2'), JSON.stringify(r5b));
 
+  // 5c. Un técnico no puede quitar de su equipo una línea que NO está en la nube (se perdería para siempre)
+  const r5c = await pg.evaluate(async (p) => {
+    const remoto = {};
+    const sinPermiso = () => Promise.reject(Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' }));
+    nube.db = { collection: () => ({ get: async () => ({ docs: [] }), where() { return this; },
+      // la nube también rechaza guardarla (p. ej. obra no asignada): la línea queda solo en el equipo
+      doc: k => ({ get: () => remoto[k] ? Promise.resolve({ exists: true, data: () => remoto[k] }) : sinPermiso(), set: () => sinPermiso() }) }) };
+    await ponerLinea({ id: 'solo-local-1', obra: 'PRUEBA', linea: 'SOLO LOCAL', datos: JSON.parse(JSON.stringify(p)), actualizado: new Date().toISOString() });
+    await abrirObras(); await new Promise(r => setTimeout(r, 400));
+    const btn = document.querySelector('[data-ob="borrar"][data-id="solo-local-1"]');
+    if (!btn) return { error: 'no encontré el botón de quitar' };
+    btn.click(); await new Promise(r => setTimeout(r, 600));
+    const titulo = document.getElementById('conf-titulo')?.textContent || '';
+    document.getElementById('conf-no')?.click(); await new Promise(r => setTimeout(r, 300));
+    const sigue = !!(await todasLineas()).find(L => L.id === 'solo-local-1');
+    return { titulo, sigueEnElEquipo: sigue };
+  }, plano);
+  ok('un técnico no puede quitar una línea que no está en la nube', r5c.sigueEnElEquipo === true && /NO está en la nube/.test(r5c.titulo || ''), JSON.stringify(r5c));
+  await pg.evaluate(() => { const m = document.getElementById('modal'); if (m) m.hidden = true; });
+
   // 6. «Nuevo plano» no reutiliza el identificador de la línea abierta
   const r6 = await pg.evaluate(async () => {
     const anterior = estado.lineaId;
