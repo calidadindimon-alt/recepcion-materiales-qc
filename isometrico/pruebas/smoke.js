@@ -82,6 +82,26 @@ const ok = (nombre, cumple, detalle = '') => {
   }, plano);
   ok('una copia vieja no deja la nube con menos juntas', r5.juntasNube === 4 && r5.subidas.every(n => n >= 4), JSON.stringify(r5));
 
+  // 5b. Un técnico sube una línea NUEVA aunque las reglas no le dejen leerla antes (Firestore responde «sin permiso»)
+  const r5b = await pg.evaluate(async (p) => {
+    const remoto = {}, sets = [];
+    const sinPermiso = () => Promise.reject(Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' }));
+    nube.activa = true; nube.listo = true;
+    nube.perfil = { uid: 'tec1', email: 'tecnico@prueba.local', nombre: 'TÉCNICO', rol: 'tecnico', activo: true, obras: [idObra('PRUEBA')] };
+    nube.db = { collection: () => ({ get: async () => ({ docs: Object.entries(remoto).map(([k, v]) => ({ id: k, data: () => v })) }), where() { return this; },
+      doc: k => ({ get: () => remoto[k] ? Promise.resolve({ exists: true, data: () => remoto[k] }) : sinPermiso(), set: async v => { sets.push(k); remoto[k] = v; } }) }) };
+    window.respaldoSupabase = () => {};
+    // a) línea nueva guardada mientras se dibuja
+    aplicarProyecto(JSON.parse(JSON.stringify(p))); estado.lineaId = 'nueva-tecnico-1'; estado.cabecera.linea = 'LINEA NUEVA TECNICO'; prepararLineaAbierta();
+    await guardarLineaBD(); await new Promise(r => setTimeout(r, 2500));
+    // b) línea que quedó solo en el equipo: se sube al sincronizar
+    await ponerLinea({ id: 'nueva-tecnico-2', obra: 'PRUEBA', linea: 'SOLO EN ESTE EQUIPO', datos: JSON.parse(JSON.stringify(p)), actualizado: new Date().toISOString() });
+    await bajarLineasNube(); await new Promise(r => setTimeout(r, 500));
+    return { subidas: sets, enNube: Object.keys(remoto) };
+  }, plano);
+  ok('un técnico sube sus líneas nuevas aunque la nube no le deje leerlas antes',
+    r5b.enNube.includes('nueva-tecnico-1') && r5b.enNube.includes('nueva-tecnico-2'), JSON.stringify(r5b));
+
   // 6. «Nuevo plano» no reutiliza el identificador de la línea abierta
   const r6 = await pg.evaluate(async () => {
     const anterior = estado.lineaId;
