@@ -880,8 +880,8 @@ const esLongitud = u => u === 'ML' || u === 'm' || u === 'PIE';
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v73';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-09T17:00';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v74';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-10T16:00';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -3874,7 +3874,8 @@ async function abrirObras() {
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
         <button type="button" class="btn ambar" data-ob="nueva">+ Nueva línea en esta obra</button>
         <button type="button" class="btn" data-ob="importar">Importar (.json)</button>
-        ${nube.activa && nube.perfil ? '<button type="button" class="btn verde" data-ob="nube">Traer de la nube</button>' : ''}</div>
+        ${nube.activa && nube.perfil ? '<button type="button" class="btn verde" data-ob="nube">Traer de la nube</button>' : ''}
+        ${esAdmin() ? '<button type="button" class="btn azul" data-ob="fotosod">Pasar fotos a OneDrive</button>' : ''}</div>
       ${obras.length ? obras.map(o => { const ls = lineas.filter(L => idObra(L.obra) === o), t = ls.map(L => contarJuntas(L.datos)).reduce((a, k) => ({ total: a.total + k.total, lib: a.lib + k.liberada }), { total: 0, lib: 0 });
         return `<div class="ob-obra"><div style="display:flex;align-items:center;gap:6px;margin:10px 0 4px">
           <div style="flex:1"><b style="color:var(--cian)">${esc(nombreObra(o))}</b> <span style="font-size:11px;color:var(--s400)">${ls.length} líneas · ${t.total} juntas · ${t.total ? Math.round(100 * t.lib / t.total) : 0}% liberado</span></div>
@@ -3893,6 +3894,7 @@ async function accionObra(acc, id, obra) {
     if (acc === 'nube') { aviso('Trayendo líneas de la nube…', null, 4000); const n = await bajarLineasNube(); if (!n) aviso('Todo está al día', 'ok'); abrirObras(); return; }
     if (acc === 'exportar') { await exportarObra(obra, $('ob-fotos').checked); return; }
     if (acc === 'onedrive') { await respaldoOneDrive(obra, $('ob-fotos').checked); return; }
+    if (acc === 'fotosod') { aviso('Pasando las fotos de la bandeja a OneDrive…', null, 4000); await subirFotosPendientes(); await pasarFotosOneDrive(true); return; }
     const L = (await todasLineas()).find(x => x.id === id); if (!L) return;
     if (acc === 'abrir') { cerrarModal(); await abrirLineaGuardada(L); return; }
     if (acc === 'mover') { await moverLinea(L); return; }
@@ -4396,29 +4398,159 @@ async function agregarFotos(files) {
       await bdOp('fotos', 'readwrite', s => s.put({ id: nuevoId(), linea: estado.lineaId, weld: c.id, rep: (c.reps || []).length, tipo, fecha: new Date().toISOString(), blob, w, h }));
     }
     aviso(files.length > 1 ? `${files.length} fotos guardadas` : 'Foto guardada', 'ok'); pintarFotos(c);
+    subirFotosPendientes();
   } catch (err) { aviso('No se pudo guardar la foto: ' + err.message, 'error', 5000); }
 }
+/* ---------- Fotos en la nube: bandeja en Supabase + OneDrive ----------
+   Cada foto se guarda en el equipo y sube a una bandeja temporal (Supabase) con su miniatura (~30 kB).
+   El equipo del administrador, con sesión de Microsoft, pasa las fotos de la bandeja a OneDrive
+   (Isometricos/<obra>/Fotos/<línea>) y las saca de la bandeja. La miniatura queda para verla en cualquier equipo. */
+const FOTOS_URL = 'https://nlbzhdqfiyrlhpiinbuh.supabase.co/functions/v1/fotos';
+const fotosNube = () => !!(nube.activa && nube.auth && nube.auth.currentUser && navigator.onLine);
+async function llamarFotos(cuerpo) {
+  const token = await nube.auth.currentUser.getIdToken();
+  const r = await fetch(FOTOS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(cuerpo) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || 'fotos ' + r.status), { status: r.status });
+  return j;
+}
+const blobA64 = b => new Promise((ok, ko) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = () => ko(fr.error); fr.readAsDataURL(b); });
+const b64ABlob = s => new Blob([Uint8Array.from(atob(s), c => c.charCodeAt(0))], { type: 'image/jpeg' });
+async function miniaturaFoto(blob) {
+  const url = URL.createObjectURL(blob), img = new Image();
+  try { await new Promise((ok, ko) => { img.onload = ok; img.onerror = () => ko(new Error('no se pudo leer la foto')); img.src = url; }); }
+  finally { URL.revokeObjectURL(url); }
+  const k = Math.min(1, 400 / Math.max(img.naturalWidth, img.naturalHeight)), cv = document.createElement('canvas');
+  cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+  cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+  return await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.7));
+}
+/* número de junta (W#) para nombrar la foto en OneDrive */
+async function juntaDeFoto(f) {
+  if (f.linea === estado.lineaId) { const n = numeracionSoldaduras().get(f.weld); return n ? 'W' + n : ''; }
+  try { const L = await bdOp('lineas', 'readonly', st => st.get(f.linea)); const n = L && L.numJ && L.numJ[f.weld]; return n ? 'W' + n : ''; } catch (_) { return ''; }
+}
+let subiendoFotos = false;
+async function subirFotosPendientes() {
+  if (!fotosNube() || subiendoFotos) return;
+  subiendoFotos = true; let n = 0;
+  try {
+    const pend = ((await bdOp('fotos', 'readonly', st => st.getAll())) || []).filter(f => f.blob && f.linea && f.nube !== 'subida');
+    for (const f of pend.slice(0, 20)) {
+      try {
+        const mini = await miniaturaFoto(f.blob);
+        await llamarFotos({ accion: 'subir', lineaId: f.linea, full: await blobA64(f.blob), mini: await blobA64(mini),
+          foto: { id: f.id, weld: f.weld, junta: await juntaDeFoto(f), rep: f.rep || 0, tipo: f.tipo, fecha: f.fecha, w: f.w, h: f.h } });
+        await bdOp('fotos', 'readwrite', st => st.put({ ...f, nube: 'subida', mini }));
+        n++;
+      } catch (e) { if (e.status === 403 || e.status === 410) continue; break; }   // 403: la línea aún no está en la nube; se reintenta después
+    }
+  } catch (_) { } finally { subiendoFotos = false; }
+  if (n) { const sel = estado.components.find(x => x.id === seleccion && x.type === 'weld'); if (sel) pintarFotos(sel); }
+}
+window.addEventListener('online', () => setTimeout(subirFotosPendientes, 3000));
+/* fotos de la línea tomadas en otros equipos: se traen sus miniaturas */
+const fotosTraidas = new Map();
+async function traerFotosNube(lineaId) {
+  if (!lineaId || !fotosNube() || Date.now() - (fotosTraidas.get(lineaId) || 0) < 60000) return 0;
+  fotosTraidas.set(lineaId, Date.now());
+  try {
+    const locales = await fotosDeLinea(lineaId), porId = new Map(locales.map(f => [f.id, f]));
+    const r = await llamarFotos({ accion: 'listar', lineaId, tengo: locales.map(f => f.id) });
+    const enNube = new Set((r.fotos || []).map(f => f.id));
+    let nuevas = 0;
+    await bdOp('fotos', 'readwrite', st => {
+      for (const f of r.fotos || []) {
+        const loc = porId.get(f.id);
+        if (loc) { if (loc.nube !== 'subida' || (f.onedrive && loc.onedrive !== f.onedrive)) st.put({ ...loc, nube: 'subida', onedrive: f.onedrive || loc.onedrive || null }); continue; }
+        if (!f.mini) continue;
+        st.put({ id: f.id, linea: lineaId, weld: f.weld_id, rep: f.rep || 0, tipo: f.tipo, fecha: f.fecha, w: f.w, h: f.h, mini: b64ABlob(f.mini), nube: 'subida', remota: true, onedrive: f.onedrive || null });
+        nuevas++;
+      }
+      /* fotos traídas de otro equipo que allá se borraron */
+      for (const f of locales) if (f.remota && !enNube.has(f.id)) st.delete(f.id);
+    });
+    return nuevas;
+  } catch (_) { return 0; }
+}
+/* la foto completa: la del equipo, o de la bandeja, o de OneDrive (con sesión de Microsoft); si no, la miniatura */
+async function fotoCompleta(f) {
+  if (f.blob) return { blob: f.blob, completa: true };
+  if (fotosNube()) {
+    try {
+      const r = await llamarFotos({ accion: 'bajar', id: f.id });
+      if (r.full) { const blob = b64ABlob(r.full); await bdOp('fotos', 'readwrite', st => st.put({ ...f, blob })); return { blob, completa: true }; }
+      const ruta = r.onedrive || f.onedrive, token = ruta ? await tokenMSSilencioso() : null;
+      if (ruta && token) {
+        const g = await fetch(GRAPH_RAIZ + ruta.split('/').map(encodeURIComponent).join('/') + ':/content', { headers: { Authorization: 'Bearer ' + token } });
+        if (g.ok) { const blob = await g.blob(); await bdOp('fotos', 'readwrite', st => st.put({ ...f, blob })); return { blob, completa: true }; }
+      }
+    } catch (_) { }
+  }
+  return { blob: f.mini, completa: false };
+}
+/* sesión de Microsoft sin abrir la página de ingreso (para trabajos automáticos) */
+async function tokenMSSilencioso() {
+  try {
+    if (!location.protocol.startsWith('http') || !Object.keys(localStorage).some(k => k.includes(MS.clientId))) return null;
+    await iniciarMS(); const a = cuentaMS(); if (!a) return null;
+    return (await msApp.acquireTokenSilent({ scopes: MS.scopes, account: a })).accessToken;
+  } catch (_) { return null; }
+}
+/* administrador: pasa las fotos de la bandeja a OneDrive (una vez cada 30 min como máximo) */
+let moviendoFotos = false;
+async function pasarFotosOneDrive(manual) {
+  if (!esAdmin() || !fotosNube() || moviendoFotos) return;
+  try { if (!manual && Date.now() - Number(localStorage.getItem('indimon_fotos_onedrive') || 0) < 30 * 60000) return; } catch (_) { }
+  const token = await tokenMSSilencioso();
+  if (!token) { if (manual) aviso('Para pasar las fotos a OneDrive, ingrese con su cuenta de Microsoft («Respaldo en OneDrive»)', 'error', 6000); return; }
+  moviendoFotos = true; let n = 0, error = '';
+  try {
+    try { localStorage.setItem('indimon_fotos_onedrive', String(Date.now())); } catch (_) { }
+    for (let vuelta = 0; vuelta < 5; vuelta++) {
+      const { fotos = [] } = await llamarFotos({ accion: 'pendientes' });
+      if (!fotos.length) break;
+      for (const f of fotos) {
+        const r = await llamarFotos({ accion: 'bajar', id: f.id }); if (!r.full) continue;
+        const ruta = ['Isometricos', nombreSeguro(f.obra) || 'SIN_OBRA', 'Fotos', nombreSeguro(f.linea) || f.linea_id,
+          [f.junta || 'W', f.rep ? 'R' + f.rep : '', nombreSeguro(f.tipo), String(f.fecha || '').slice(0, 10), f.id].filter(Boolean).join('_') + '.jpg'].join('/');
+        await subirOneDrive(ruta, b64ABlob(r.full), token);
+        await llamarFotos({ accion: 'movida', id: f.id, ruta });
+        n++;
+      }
+    }
+  } catch (e) { error = e.message; } finally { moviendoFotos = false; }
+  if (n || manual) aviso(error ? `Se pasaron ${n} fotos a OneDrive; se detuvo: ${error}` : n ? `${n} foto${n > 1 ? 's' : ''} pasada${n > 1 ? 's' : ''} a OneDrive` : 'No hay fotos esperando en la bandeja', error ? 'error' : 'ok', 5000);
+}
 async function pintarFotos(c) {
+  /* las fotos de esta línea tomadas en otros equipos (se consulta aunque el panel aún no esté dibujado) */
+  const lin = estado.lineaId;
+  traerFotosNube(lin).then(n => { if (n && lin === estado.lineaId && seleccion === c.id) pintarFotos(c); });
   const caja = $('fotos-junta'); if (!caja) return;
   let fotos = [];
   try { fotos = (await fotosDeLinea(estado.lineaId)).filter(f => f.weld === c.id).sort((a, b) => a.fecha.localeCompare(b.fecha)); } catch (_) {}
   if (!$('fotos-junta') || seleccion !== c.id) return;
   urlsFotos.forEach(u => URL.revokeObjectURL(u)); urlsFotos = [];
-  $('fotos-junta').innerHTML = fotos.length ? fotos.map(f => { const u = URL.createObjectURL(f.blob); urlsFotos.push(u);
-    return `<button type="button" class="foto-mini" data-foto="${esc(f.id)}" title="${esc(f.tipo)}"><img src="${u}" alt=""><span>${esc(f.tipo.split(' ')[0])}${f.rep ? ' R' + esc(f.rep) : ''}</span></button>`; }).join('')
+  $('fotos-junta').innerHTML = fotos.length ? fotos.map(f => { const img = f.blob || f.mini; if (!img) return ''; const u = URL.createObjectURL(img); urlsFotos.push(u);
+    const est = f.nube === 'subida' ? (f.remota ? 'de otro equipo, en la nube' : 'en la nube') : 'pendiente de subir';
+    return `<button type="button" class="foto-mini" data-foto="${esc(f.id)}" title="${esc(f.tipo)} · ${est}"><img src="${u}" alt=""><span>${esc(f.tipo.split(' ')[0])}${f.rep ? ' R' + esc(f.rep) : ''} ${f.nube === 'subida' ? '☁' : '⏳'}</span></button>`; }).join('')
     : '<span style="font-size:11px;color:var(--s400)">Sin fotos</span>';
+  if (fotos.some(f => f.nube !== 'subida') && fotosNube()) subirFotosPendientes();
 }
 async function verFoto(id) {
-  const f = await bdOp('fotos', 'readonly', s => s.get(id)); if (!f) return;
-  const u = URL.createObjectURL(f.blob), num = numeracionSoldaduras(), c = estado.components.find(x => x.id === f.weld);
+  const f0 = await bdOp('fotos', 'readonly', s => s.get(id)); if (!f0) return;
+  const { blob: img, completa } = await fotoCompleta(f0), f = { ...f0, blob: img };
+  const u = URL.createObjectURL(img), num = numeracionSoldaduras(), c = estado.components.find(x => x.id === f.weld);
   abrirModal({
     titulo: `Foto ${c ? etiquetaJ(num.get(c.id) || 0, f.rep) : ''} · ${f.tipo}`,
     html: `<img src="${u}" alt="" style="width:100%;border-radius:8px;display:block">
-      <p style="margin-top:6px">${esc(fechaDMY(f.fecha.slice(0, 10)))} ${esc(f.fecha.slice(11, 16))} · ${Number(f.w) | 0}×${Number(f.h) | 0} px · ${Math.round(f.blob.size / 1024)} kB</p>
+      <p style="margin-top:6px">${esc(fechaDMY(f.fecha.slice(0, 10)))} ${esc(f.fecha.slice(11, 16))} · ${Number(f.w) | 0}×${Number(f.h) | 0} px · ${Math.round(f.blob.size / 1024)} kB · ${f.nube === 'subida' ? 'en la nube' + (f.onedrive ? ' y en OneDrive' : '') : 'pendiente de subir'}</p>
+      ${completa ? '' : '<p style="font-size:12px;color:#f59e0b">Vista reducida: la foto completa está en OneDrive. Se ve completa con señal o desde el equipo que la tomó.</p>'}
       <button type="button" class="btn" id="foto-borrar" style="color:#f87171">Borrar foto</button>`,
     okTxt: 'Cerrar',
     alAbrir: () => { $('foto-borrar').onclick = async () => {
-      if (!await confirmar({ titulo: '¿Borrar esta foto?', texto: 'Se borra de este equipo. No se puede deshacer.', okTxt: 'Borrar foto', peligro: true })) return;
+      if (!await confirmar({ titulo: '¿Borrar esta foto?', texto: f.nube === 'subida' ? 'Se borra de este equipo y de la nube (la copia que ya esté en OneDrive se conserva). No se puede deshacer.' : 'Se borra de este equipo. No se puede deshacer.', okTxt: 'Borrar foto', peligro: true })) return;
+      if (f.nube === 'subida') { try { await llamarFotos({ accion: 'borrar', id }); } catch (e) { aviso('No se pudo borrar en la nube: ' + e.message + '. Inténtelo con señal.', 'error', 5000); return; } }
       await bdOp('fotos', 'readwrite', s => s.delete(id)); cerrarModal(); URL.revokeObjectURL(u);
       const sel = estado.components.find(x => x.id === seleccion); if (sel) pintarFotos(sel); aviso('Foto borrada', 'ok');
     }; }
@@ -4445,7 +4577,7 @@ async function exportarAnexo() {
       t.font = { bold: true, size: 9 }; t.alignment = { horizontal: 'center' }; t.border = borde; ws.getCell(fila + 1, col).border = borde;
       ws.getRow(fila).height = 16; ws.getRow(fila + 1).height = altoPt;
       const k = Math.min((anchoPx - 10) / f.w, (altoPx - 8) / f.h), w = f.w * k, h = f.h * k;
-      const id = wb.addImage({ buffer: await f.blob.arrayBuffer(), extension: 'jpeg' });
+      const id = wb.addImage({ buffer: await (await fotoCompleta(f)).blob.arrayBuffer(), extension: 'jpeg' });
       ws.addImage(id, { tl: { col: col - 1 + (anchoPx - w) / 2 / (anchoPx / 4), row: fila + (altoPx - h) / 2 / altoPx }, ext: { width: w, height: h } });
     }
     ws.pageSetup = { orientation: 'portrait', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, printArea: `A1:H${3 + Math.ceil(fotos.length / 2) * 2}` };
@@ -4735,6 +4867,7 @@ async function bajarLineasNube() {
     n++;
   }
   if (n) aviso(`${n} línea${n > 1 ? 's' : ''} actualizada${n > 1 ? 's' : ''} desde la nube`, 'ok', 2500);
+  setTimeout(() => { subirFotosPendientes().then(() => pasarFotosOneDrive()); }, 4000);
   /* líneas de este equipo que faltan en la nube y cuya obra ya está asignada: se suben solas */
   const enNube = new Set(remotas.map(r => r.id)), faltan = [...locales.values()].filter(L => !enNube.has(L.id) && idObra(L.obra) !== 'SIN-OBRA' && obraPermitida(L.obra) && L.datos);
   if (faltan.length) {
@@ -4827,6 +4960,7 @@ function seleccionar(id) {
     barraElegida.nps = barraElegida.spec = false;
   }
   renderLienzo(); renderPanelSeleccion();
+  if (c && c.type === 'weld') pintarFotos(c);   // fotos de la junta (las del equipo y las de la nube)
 }
 function renderPanelSeleccion() {
   const p = $('panel-sel'), c = estado.components.find(x => x.id === seleccion);
