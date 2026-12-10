@@ -888,8 +888,8 @@ const esLongitud = u => u === 'ML' || u === 'm' || u === 'PIE';
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v77';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-10T21:48';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v78';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-10T21:54';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -2853,6 +2853,17 @@ function generarJuntas() {
       const u = tipoUnion(c);
       if (T.modo === 'linea' && (u === 'BW' || u === 'SW')) {
         const [a, b] = extensionSimbolo(c.type), e = unitAng(c.rotation);
+        /* cámara de flotador (AKS 38): las conexiones salen por un lado y por abajo, así que la junta va donde llega
+           cada tubo: el que termina en la pieza (en el borde del cuerpo) y el que llega cerca de ella (en su punta) */
+        if ((T.base || c.type) === 'aks38') {
+          const juntas = [];
+          for (const t of tuberias()) t.coords.forEach((Q, i) => {
+            const q = aPantalla(Q), d = Math.hypot(q.x - P.x, q.y - P.y);
+            if (d < 1) { const o = aPantalla(t.coords[1 - i]), L = Math.hypot(o.x - P.x, o.y - P.y) || 1; juntas.push({ x: P.x + (o.x - P.x) / L * (b + 1), y: P.y + (o.y - P.y) / L * (b + 1) }); }
+            else if (d < 0.9 * PASO_PX) juntas.push(q);
+          });
+          if (juntas.length) { juntas.forEach(q => agregar(q, c, c.nps, u)); continue; }
+        }
         for (const lx of [a - 1, b + 1]) agregar({ x: P.x + e.x * lx, y: P.y + e.y * lx }, c, c.nps, u);
       }
       continue;
