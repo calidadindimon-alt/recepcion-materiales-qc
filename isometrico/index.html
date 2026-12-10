@@ -748,8 +748,9 @@ const TIPOS = {
   ti:            { grupo: 'inst', cat: 'INSTRUMENTO', mat: 'inst', modo: 'linea', orden: 54, nombre: 'TERMÓMETRO CON TERMOPOZO', corto: 'Termómetro TI' },
   fi:            { grupo: 'inst', cat: 'INSTRUMENTO', mat: 'inst', modo: 'linea', orden: 55, nombre: 'MEDIDOR DE CAUDAL', corto: 'Caudalímetro FI' },
   ls:            { grupo: 'inst', cat: 'INSTRUMENTO', mat: 'inst', modo: 'linea', orden: 55.5, nombre: 'INTERRUPTOR DE NIVEL', corto: 'Interruptor nivel LS' },
-  /* cámara de flotador que va en línea (entra y sale tubería): base del Danfoss AKS 38 */
-  aks38:         { grupo: 'inst', cat: 'INSTRUMENTO', mat: 'gen', modo: 'linea', orden: 55.6, nombre: 'INTERRUPTOR DE NIVEL CON CÁMARA DE FLOTADOR EN LÍNEA', corto: 'Nivel cámara flotador', conExtremos: true },
+  /* cámara de flotador con conexión lateral y conexión inferior (bridas de soldar): base del Danfoss AKS 38.
+     Es una pieza de nudo: los dos tubos llegan al centro del cuerpo y cada uno descuenta su avance */
+  aks38:         { grupo: 'inst', cat: 'INSTRUMENTO', mat: 'gen', modo: 'nodo', orden: 55.6, nombre: 'INTERRUPTOR DE NIVEL CON CÁMARA DE FLOTADOR', corto: 'Nivel cámara flotador' },
   /* soportes */
   sup_shoe:      { grupo: 'sop', cat: 'SOPORTE', mat: 'sop', modo: 'linea', orden: 56, nombre: 'SOPORTE APOYO TIPO ZAPATA', corto: 'Apoyo / zapata' },
   sup_guide:     { grupo: 'sop', cat: 'SOPORTE', mat: 'sop', modo: 'linea', orden: 57, nombre: 'SOPORTE GUÍA', corto: 'Guía' },
@@ -863,6 +864,7 @@ for (const [marca, { items }] of Object.entries(FABRICANTES))
     const B = TIPOS[base];
     TIPOS[id] = { grupo: 'fab_' + marca, cat: B.cat, mat: 'gen', modo: B.modo, orden: 61 + i / 100, nombre, corto, base, uni: 'UND', ...(DANFOSS_BW.includes(id) ? { union: 'BW' } : {}) };
   });
+TIPOS.d_aks38.desc = '— CONEXIÓN LATERAL E INFERIOR CON BRIDAS PARA SOLDAR A TOPE DN25 (027N1026, INCLUIDAS)';
 const GRUPOS = [['acc_bw', 'Accesorios soldables (BW)'], ['acc_rs', 'Roscados · Socket weld · Derivaciones'], ['brida', 'Bridas'], ['val', 'Válvulas'],
   ['esp', 'Especiales de línea'], ['inst', 'Instrumentos'], ['sop', 'Soportes'], ['equipo', 'Equipos: bombas, tanques e intercambiadores'], ['junta', 'Juntas'], ['anot', 'Anotaciones (flujo, pendiente y continuación)'],
   ...Object.entries(FABRICANTES).map(([m, f]) => ['fab_' + m, `Fabricante: ${f.titulo}`]), ['propio', 'Catálogo propio']];
@@ -889,7 +891,7 @@ const esLongitud = u => u === 'ML' || u === 'm' || u === 'PIE';
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
 const APP_VERSION = 'v78';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-10T21:54';      // fecha y hora de la publicación (UTC)
+const APP_FECHA = '2026-12-10T22:08';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -1399,8 +1401,18 @@ function fuenteLargo(c) {
   return j === 'BW' && TAKEOFF[c.type]?.[c.nps] ? 'ASME' : null;
 }
 /* Largo que un accesorio le quita al tubo (m): valor del usuario o de la tabla que corresponda */
+/* AKS 38: avance desde el centro del cuerpo (cruce del eje vertical con el eje de la conexión lateral)
+   hasta el extremo de soldar de cada brida: lateral 120 mm, inferior 175 mm (ficha técnica Danfoss, DN25 con bridas) */
+const AKS38_AVANCE = { lateral: 0.120, inferior: 0.175 };
+const esAKS38 = o => (TIPOS[o.type].base || o.type) === 'aks38';
+function avanceAKS38(o, tubo) {
+  if (o.largo != null && o.largo !== '') return Math.max(0, Number(o.largo) || 0);
+  const P = o.coords[0], otro = igual(tubo.coords[0], P) ? tubo.coords[1] : tubo.coords[0];
+  return esVertical(angPantalla(P, otro)) ? AKS38_AVANCE.inferior : AKS38_AVANCE.lateral;
+}
 function largoAccesorio(c) {
   if (OLET_A[c.type]) return descuentoOlet(c);
+  if (esAKS38(c)) return c.largo != null && c.largo !== '' ? Math.max(0, Number(c.largo) || 0) : AKS38_AVANCE.lateral;
   if (c.largo != null && c.largo !== '') return Math.max(0, Number(c.largo) || 0);
   if (TH3000[c.type]) { const A = TH3000[c.type][c.nps] || 0; return A ? Math.max(0, A - (ROSCA_E[c.nps] || 0)) / 1000 : 0; }
   if (HANSEN_L[c.type]) {   /* WN: largo completo · SW: menos 2 sockets · FPT: menos 2 roscas */
@@ -1453,7 +1465,7 @@ function descuentoTubo(c) {
     if (enB) ocupado.B = true;
     if (OLET_A[o.type]) { if (enExtremo) total += descuentoOlet(o); continue; }   // ramal sobre el olet; el principal no se corta
     if (TIPOS[o.type].modo === 'equipo') continue;                                // la boquilla del equipo es el extremo del tubo
-    const L = largoAccesorio(o), g = holgura(o);
+    const L = esAKS38(o) ? avanceAKS38(o, c) : largoAccesorio(o), g = holgura(o);
     if (!(L > 0) && !(g > 0)) continue;
     if (TIPOS[o.type].modo === 'nodo') total += interior ? 2 * (L + g) : L + g;
     else if (interior) total += L + 2 * g;
@@ -1589,7 +1601,9 @@ function renderLienzo() {
     } else if (TIPOS[c.type].modo === 'equipo') {
       const P = aPantalla(c.coords[0]), u = unitAng(c.rotation), d = TIPOS[c.type].off || 30;
       const C = { x: P.x + u.x * d, y: P.y + u.y * d }; obst.push(C); anillo(C, 14, 10); anillo(C, 26, 16);
-    } else { const P = aPantalla(c.coords[0]); obst.push(P); anillo(P, c.type === 'weld' ? 4 : 9, c.type === 'weld' ? 4 : 8); }
+    } else { const P = aPantalla(c.coords[0]); obst.push(P); anillo(P, c.type === 'weld' ? 4 : 9, c.type === 'weld' ? 4 : 8);
+      /* AKS 38: el cuerpo baja y la caja LS sube; los textos no se montan encima */
+      if (esAKS38(c)) for (const dy of [-26, -20, -14, 6, 12, 18, 24]) { obst.push({ x: P.x, y: P.y + dy }); obst.push({ x: P.x - 8, y: P.y + dy }); obst.push({ x: P.x + 8, y: P.y + dy }); } }
   }
   anillo({ x: LIENZO.w - 70, y: 60 }, 30, 12);
   for (const c of estado.components) {
@@ -1793,6 +1807,10 @@ function cuadroConexiones() {
 /* Brazos de codos, tees y cruces: se orientan con las tuberías realmente conectadas al nodo */
 function brazosAccesorio(c) {
   const br = brazos(c.coords[0]), tipo = TIPOS[c.type].base || c.type;
+  if (tipo === 'aks38') {   // [lateral, inferior]
+    const abajo = br.find(a => casiAng(a, 270)) ?? 270, lado = br.find(a => !esVertical(a)) ?? c.rotation ?? 30;
+    return { tipo, run: null, brazos: [esVertical(lado) ? 30 : lado, abajo] };
+  }
   if (tipo === 'elbow90' || tipo === 'elbow90_sr' || tipo === 'elbow45') {
     const a1 = br[0] ?? c.rotation;
     let a2 = br.find(a => !casiAng(a, a1) && !casiAng(a, a1 + 180));
@@ -1812,8 +1830,22 @@ function brazosAccesorio(c) {
   if (tipo === 'cross') lista.push(ramal + 180);
   return { tipo, run, brazos: lista };
 }
+const AKS38_PX = { lateral: 15, inferior: 23 };   // brida lateral e inferior en el dibujo (esquemático)
+function simboloAKS38(c, P, sel, arms) {
+  const u = unitAng(arms[0]), F = { x: P.x + u.x * AKS38_PX.lateral, y: P.y + u.y * AKS38_PX.lateral }, n = { x: -u.y, y: u.x };
+  const B = { x: P.x, y: P.y + AKS38_PX.inferior }, f = v => v.toFixed(1);
+  const brida = (q, nx, ny) => `<path d="M${f(q.x - nx * 6)} ${f(q.y - ny * 6)}L${f(q.x + nx * 6)} ${f(q.y + ny * 6)}" stroke="#000" stroke-width="2.4"/>`;
+  return `<g class="cmp${sel}" data-id="${esc(c.id)}"><circle class="hit" cx="${P.x}" cy="${P.y}" r="16"/>
+    <path d="M${P.x} ${P.y}L${f(F.x)} ${f(F.y)}" stroke="#000" stroke-width="4"/>${brida({ x: F.x - u.x * 2, y: F.y - u.y * 2 }, n.x, n.y)}${brida(F, n.x, n.y)}
+    <rect x="${f(P.x - 6.5)}" y="${f(P.y - 8)}" width="13" height="${AKS38_PX.inferior + 4}" rx="5" fill="#fff" stroke="#000" stroke-width="1.6"/>
+    ${brida({ x: B.x, y: B.y - 2 }, 1, 0)}${brida(B, 1, 0)}
+    <path d="M${P.x} ${f(P.y - 8)}V${f(P.y - 15)}" stroke="#000" stroke-width="2"/>
+    <rect x="${f(P.x - 8)}" y="${f(P.y - 25)}" width="16" height="10" rx="1.5" fill="#fff" stroke="#000" stroke-width="1.4"/>
+    <text x="${P.x}" y="${f(P.y - 17.4)}" font-size="6.5" font-weight="800" text-anchor="middle">LS</text></g>`;
+}
 function simboloNodo(c, P, sel) {
   const L = 0.42 * PASO_PX, { tipo, brazos: arms } = brazosAccesorio(c);
+  if (tipo === 'aks38') return simboloAKS38(c, P, sel, arms);
   const pto = ang => { const u = unitAng(ang); return { x: P.x + u.x * L, y: P.y + u.y * L }; };
   const punto = q => `<circle cx="${q.x.toFixed(1)}" cy="${q.y.toFixed(1)}" r="2.5" fill="#000" stroke="#fff" stroke-width=".8"/>`;
   const fin = arms.map(pto);
@@ -2838,7 +2870,8 @@ function generarJuntas() {
     if (T.modo === 'nodo') {
       nodosConAccesorio.add(c.coords[0].join(','));
       /* en la tee reductora el tercer brazo (ramal) lleva el diámetro menor */
-      brazosAccesorio(c).brazos.forEach((a, i) => { const u = unitAng(a); agregar({ x: P.x + u.x * 0.42 * PASO_PX, y: P.y + u.y * 0.42 * PASO_PX }, c, i === 2 && c.npsRed ? c.npsRed : c.nps); });
+      const ak = esAKS38(c), dist = i => ak ? (i === 0 ? AKS38_PX.lateral : AKS38_PX.inferior) + 4 : 0.42 * PASO_PX;
+      brazosAccesorio(c).brazos.forEach((a, i) => { const u = unitAng(a); agregar({ x: P.x + u.x * dist(i), y: P.y + u.y * dist(i) }, c, i === 2 && c.npsRed ? c.npsRed : c.nps); });
       continue;
     }
     /* media copla / sockolet / threadolet: injerto en el tubo principal (filete en la copla, a tope en el olet)
@@ -2853,17 +2886,6 @@ function generarJuntas() {
       const u = tipoUnion(c);
       if (T.modo === 'linea' && (u === 'BW' || u === 'SW')) {
         const [a, b] = extensionSimbolo(c.type), e = unitAng(c.rotation);
-        /* cámara de flotador (AKS 38): las conexiones salen por un lado y por abajo, así que la junta va donde llega
-           cada tubo: el que termina en la pieza (en el borde del cuerpo) y el que llega cerca de ella (en su punta) */
-        if ((T.base || c.type) === 'aks38') {
-          const juntas = [];
-          for (const t of tuberias()) t.coords.forEach((Q, i) => {
-            const q = aPantalla(Q), d = Math.hypot(q.x - P.x, q.y - P.y);
-            if (d < 1) { const o = aPantalla(t.coords[1 - i]), L = Math.hypot(o.x - P.x, o.y - P.y) || 1; juntas.push({ x: P.x + (o.x - P.x) / L * (b + 1), y: P.y + (o.y - P.y) / L * (b + 1) }); }
-            else if (d < 0.9 * PASO_PX) juntas.push(q);
-          });
-          if (juntas.length) { juntas.forEach(q => agregar(q, c, c.nps, u)); continue; }
-        }
         for (const lx of [a - 1, b + 1]) agregar({ x: P.x + e.x * lx, y: P.y + e.y * lx }, c, c.nps, u);
       }
       continue;
