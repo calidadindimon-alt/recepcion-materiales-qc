@@ -46,6 +46,7 @@ button{cursor:pointer}
 .marca{background:#dc2626;color:#fff;font-weight:900;letter-spacing:.06em;font-size:13px;padding:5px 9px;border-radius:6px;white-space:nowrap}
 .marca-sub{font:600 11px var(--mono);color:var(--s400);white-space:nowrap}
 .reloj-app{color:var(--s200);font-size:12px;padding:3px 8px;border:1px solid var(--s700,#334155);border-radius:999px}
+.reloj-movil{display:none;align-items:center;align-self:center;font:600 12px var(--mono);color:var(--s200);padding:4px 8px;border:1px solid var(--s700);border-radius:999px;white-space:nowrap}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:36px;min-width:36px;padding:5px 9px;
   background:var(--s800);border:1px solid var(--s700);border-radius:7px;font-size:12px;font-weight:700;color:var(--s200);white-space:nowrap}
 .btn:hover{background:var(--s700)} .btn:active{transform:translateY(1px)}
@@ -258,6 +259,7 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
 }
 @media (max-width:760px){
   .solo-pc,.marca-sub{display:none!important}
+  .reloj-movil{display:inline-flex!important}
   .txt-btn{display:none}
   #viewport{padding:8px}
   #spec-mat{max-width:128px}
@@ -362,6 +364,7 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
       <select id="spec-nps" class="sel" title="Diámetro nominal (NPS) para los nuevos componentes" aria-label="Diámetro nominal (NPS) para los nuevos componentes"></select>
       <select id="spec-mat" class="sel" title="Especificación de material para los nuevos componentes" aria-label="Especificación de material para los nuevos componentes"></select>
       <button class="btn" onclick="cycleSymbolRotation()" title="Rotación por defecto de símbolos sueltos (R)" aria-label="Cambiar rotación por defecto de símbolos sueltos"><svg class="ico" data-ico="rotate"></svg><span id="rot-label" style="font-family:var(--mono)">30°</span></button>
+      <span class="reloj-movil" id="reloj-movil" title="Hora de este equipo"></span>
     </div>
 
     <div class="grupo">
@@ -882,8 +885,8 @@ const esLongitud = u => u === 'ML' || u === 'm' || u === 'PIE';
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v75';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-10T16:45';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v76';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-10T16:46';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -5942,7 +5945,9 @@ function sincronizarSelectores() {
   $('hud-version').textContent = `${APP_VERSION} · ${fechaTxt}`;
   /* reloj: fecha y hora actuales del equipo */
   const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
-  const pintarReloj = () => { const a = new Date(); $('reloj-app').textContent = `🕐 ${DIAS[a.getDay()]} ${dosD(a.getDate())}/${dosD(a.getMonth() + 1)} · ${dosD(a.getHours())}:${dosD(a.getMinutes())}`; };
+  /* en el celular el reloj (solo la hora) va junto a los selectores, donde hay espacio */
+  const pintarReloj = () => { const a = new Date(), hora = `${dosD(a.getHours())}:${dosD(a.getMinutes())}`;
+    $('reloj-app').textContent = `🕐 ${DIAS[a.getDay()]} ${dosD(a.getDate())}/${dosD(a.getMonth() + 1)} · ${hora}`; $('reloj-movil').textContent = `🕐 ${hora}`; };
   pintarReloj(); setInterval(pintarReloj, 15000);
   cargarLocal();
   iniciarCuentas();
