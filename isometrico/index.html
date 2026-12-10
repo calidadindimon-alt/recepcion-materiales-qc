@@ -45,6 +45,7 @@ button{cursor:pointer}
 .grupo{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 .marca{background:#dc2626;color:#fff;font-weight:900;letter-spacing:.06em;font-size:13px;padding:5px 9px;border-radius:6px;white-space:nowrap}
 .marca-sub{font:600 11px var(--mono);color:var(--s400);white-space:nowrap}
+.reloj-app{color:var(--s200);font-size:12px;padding:3px 8px;border:1px solid var(--s700,#334155);border-radius:999px}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:36px;min-width:36px;padding:5px 9px;
   background:var(--s800);border:1px solid var(--s700);border-radius:7px;font-size:12px;font-weight:700;color:var(--s200);white-space:nowrap}
 .btn:hover{background:var(--s700)} .btn:active{transform:translateY(1px)}
@@ -353,6 +354,7 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
       <span class="marca">INDÍMON CAD</span>
       <span id="estado-nube" class="estado-nube" role="status" aria-live="polite" title="Estado del guardado"><span class="punto" aria-hidden="true"></span><span id="estado-nube-txt">Guardado en este equipo</span></span>
       <span class="marca-sub" id="version-app">DP-F-009</span>
+      <span class="marca-sub reloj-app" id="reloj-app" title="Fecha y hora de este equipo"></span>
     </div>
 
     <!-- Selectores técnicos: diámetro, especificación, rotación por defecto -->
@@ -880,8 +882,8 @@ const esLongitud = u => u === 'ML' || u === 'm' || u === 'PIE';
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v74';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-10T16:00';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v75';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-10T16:45';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -5934,7 +5936,14 @@ function sincronizarSelectores() {
   construirInterfaz();
   const fv = new Date(APP_FECHA + 'Z'), dosD = n => String(n).padStart(2, '0');
   const fechaTxt = isNaN(fv) ? '' : `${dosD(fv.getDate())}/${dosD(fv.getMonth() + 1)}/${fv.getFullYear()} ${dosD(fv.getHours())}:${dosD(fv.getMinutes())}`;
-  $('version-app').textContent = `DP-F-009 · ⏲ ${APP_VERSION} · ${fechaTxt}`; $('hud-version').textContent = `${APP_VERSION} · ${fechaTxt}`;
+  /* la versión con su fecha de publicación (no cambia hasta la próxima versión) */
+  const verCorta = isNaN(fv) ? '' : ` (${dosD(fv.getDate())}/${dosD(fv.getMonth() + 1)})`;
+  $('version-app').textContent = `DP-F-009 · ${APP_VERSION}${verCorta}`; $('version-app').title = `Versión ${APP_VERSION}, publicada el ${fechaTxt}`;
+  $('hud-version').textContent = `${APP_VERSION} · ${fechaTxt}`;
+  /* reloj: fecha y hora actuales del equipo */
+  const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+  const pintarReloj = () => { const a = new Date(); $('reloj-app').textContent = `🕐 ${DIAS[a.getDay()]} ${dosD(a.getDate())}/${dosD(a.getMonth() + 1)} · ${dosD(a.getHours())}:${dosD(a.getMinutes())}`; };
+  pintarReloj(); setInterval(pintarReloj, 15000);
   cargarLocal();
   iniciarCuentas();
   refrescarCacheLineas().then(() => renderLienzo()).catch(() => {});   // nombres de las líneas para las notas de continuación
