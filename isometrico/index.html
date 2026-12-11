@@ -246,6 +246,7 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
 .tagq{font:800 11px Arial;fill:#0f172a;paint-order:stroke;stroke:#fff;stroke-width:3px}
 .pend{font:italic 800 9.5px Arial;fill:#1d4ed8;paint-order:stroke;stroke:#fff;stroke-width:2.5px}
 .angl{font:italic 700 9.5px Arial;fill:#334155;paint-order:stroke;stroke:#fff;stroke-width:2.5px}
+.itm{font:800 9px Arial;fill:#0f172a}
 
 /* ---------- Adaptación a tableta y móvil ---------- */
 @media (max-width:1023px){
@@ -420,6 +421,7 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
             <option value="0">N ↗ (estándar)</option><option value="90">N ↘ (girado 90°)</option><option value="180">N ↙ (girado 180°)</option><option value="270">N ↖ (girado 270°)</option></select></div>
           <label class="fila-opc"><span>Ocultar todas las cotas</span><input type="checkbox" id="chk-ocultar-cotas"></label>
           <label class="fila-opc"><span>Ocultar notas del dibujo</span><input type="checkbox" id="chk-ocultar-notas"></label>
+          <label class="fila-opc"><span>Mostrar n.º de ítem en el plano</span><input type="checkbox" id="chk-items" checked></label>
           <label class="fila-opc"><span>Descontar accesorios en el BOM</span><input type="checkbox" id="chk-descontar" checked></label>
           <div class="fila-opc"><span>Ángulo de trazado</span><select aria-label="Ángulo de trazado" id="sel-trazo" class="sel" style="color:var(--ambar2)">
             <option value="iso">ISO 30°/90°/150°</option><option value="15">Libre · cada 15°</option><option value="5">Libre · cada 5°</option><option value="1">Libre · cada 1°</option></select></div>
@@ -890,8 +892,8 @@ const esLongitud = u => u === 'ML' || u === 'm' || u === 'PIE';
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v79';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-11T20:46';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v80';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-11T22:04';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -1594,7 +1596,9 @@ function renderLienzo() {
   let tubos = '', simbolos = '', textos = '';
   const ELEV = estado.components.some(c => c.type === 'elev') ? calcularElevaciones() : null;
   const COORD = estado.components.some(c => c.type === 'coord') ? calcularCoordenadas() : null;
-  const etiquetas = [], obst = [], numW = numeracionSoldaduras();
+  const etiquetas = [], obst = [], numW = numeracionSoldaduras(), ITEMS = $('chk-items').checked ? itemsDelPlano() : null;
+  const globo = (c, P, cand) => { const n = ITEMS && ITEMS.get(c.id); if (n) etiquetas.push({ texto: String(n), clase: 'itm', globo: true, w: 15, h: 15, rot: 0, cand, prio: 1.5, ancla: P, guia: 9 }); };
+  const anilloCand = (P, ds) => { const cand = []; for (const d of ds) for (const k of [1, 3, 7, 5, 2, 6, 0, 4]) { const a = k * Math.PI / 4; cand.push({ x: P.x + Math.cos(a) * d, y: P.y - Math.sin(a) * d, pen: d / 60 }); } return cand; };
   const anillo = (P, r, n) => { for (let i = 0; i < n; i++) obst.push({ x: P.x + r * Math.cos(i * 2 * Math.PI / n), y: P.y + r * Math.sin(i * 2 * Math.PI / n) }); };
   /* obstáculos: trazos de tubería y símbolos */
   for (const c of estado.components) {
@@ -1656,6 +1660,13 @@ function renderLienzo() {
         }
         return lista.sort((a, b) => a.pen - b.pen); };
       if (!c.sinCota || negativo) etiquetas.push({ texto, clase: negativo ? 'cota err' : 'cota', w, h, rot, cand: candidatos(w, [1, -1]), prio: 0 });
+      if (ITEMS && ITEMS.has(c.id)) {
+        const cand = [];
+        for (const d of [16, 24, 33, 43]) for (const f of [0.3, -0.3, 0.15, -0.15, 0.42, -0.42, 0]) for (const lado of [-1, 1]) cand.push({ x: m.x + e.x * f * Lpx + nrm.x * lado * d, y: m.y + e.y * f * Lpx + nrm.y * lado * d, pen: d / 60 });
+        globo(c, { x: m.x + e.x * 0.3 * Lpx, y: m.y + e.y * 0.3 * Lpx }, cand.sort((a, b) => a.pen - b.pen));
+        const ult = etiquetas[etiquetas.length - 1];
+        if (ult.globo) ult.anclaDe = p => { const t = Math.max(-0.45, Math.min(0.45, ((p.x - m.x) * e.x + (p.y - m.y) * e.y) / (Lpx || 1))); return { x: m.x + e.x * t * Lpx, y: m.y + e.y * t * Lpx }; };
+      }
       if (c.pendiente && Number(c.pendiente.valor) > 0) {
         /* pendiente: la flecha apunta hacia donde baja el tramo */
         const baja = c.pendiente.haciaFin === false ? { x: -e.x, y: -e.y } : e, tr = rot * Math.PI / 180;
@@ -1682,7 +1693,7 @@ function renderLienzo() {
     if (c.type === 'cotaAng') { simbolos += `<g class="ann-cota">${dibujoCotaAng(c, sel)}</g>`; continue; }
     const P = aPantalla(c.coords[0]), T = TIPOS[c.type], dib = T.base || c.type;
     if (T.modo === 'nodo') {
-      simbolos += simboloNodo(c, P, sel);
+      simbolos += simboloNodo(c, P, sel); globo(c, P, anilloCand(P, [17, 25, 34, 44]));
       const tag = { elbow90_sw: 'SW', elbow45_sw: 'SW 45°', tee_sw: 'SW', cross_sw: 'SW', elbow90_th: 'NPT', elbow45_th: 'NPT 45°', tee_th: 'NPT', cross_th: 'NPT' }[c.type] || { elbow45: '45°', elbow90_sr: 'RC', tee_red: 'TR' }[dib];
       if (tag) {
         const cand = [];
@@ -1696,6 +1707,7 @@ function renderLienzo() {
       const u = unitAng(c.rotation), d = T.off || 30, C = { x: P.x + u.x * d, y: P.y + u.y * d };
       simbolos += `<g class="cmp${sel}" data-id="${esc(c.id)}"><line x1="${P.x}" y1="${P.y}" x2="${C.x.toFixed(1)}" y2="${C.y.toFixed(1)}" stroke="#000" stroke-width="3"/>
         <circle cx="${P.x}" cy="${P.y}" r="2.6" fill="#000"/><g transform="translate(${C.x.toFixed(1)} ${C.y.toFixed(1)})"><rect class="hit" x="-30" y="-30" width="60" height="60"/>${SIM[dib] || ''}</g></g>`;
+      globo(c, C, anilloCand(C, [36, 46, 56]));
       if (c.tag) {
         const cand = [];
         for (const r of [34, 42, 50]) for (const k of [2, 6, 0, 4, 1, 3, 5, 7]) { const a = k * Math.PI / 4; cand.push({ x: C.x + Math.cos(a) * r, y: C.y - Math.sin(a) * r }); }
@@ -1723,11 +1735,19 @@ function renderLienzo() {
     }
     simbolos += `<g class="cmp${sel}" data-id="${esc(c.id)}" transform="${matrizSimbolo(c.rotation, P, c.giro, salidaPieza(c))}">
       <rect class="hit" x="-14" y="-16" width="28" height="28"/>${SIM[dib] || SIM.coupling}</g>`;
+    globo(c, P, anilloCand(P, esAKS38(c) ? [30, 38, 46] : [19, 27, 36, 46]));
   }
   etiquetas.sort((a, b) => a.prio - b.prio);
   acomodarEtiquetas(etiquetas, obst);
   for (const E of etiquetas) {
     const L = E.pos;
+    if (E.globo) {
+      /* globo con el n.º de ítem del listado y su línea guía hacia la pieza */
+      const A = E.anclaDe ? E.anclaDe({ x: L.cx, y: L.cy }) : E.ancla, dx = L.cx - A.x, dy = L.cy - A.y, d = Math.hypot(dx, dy) || 1, r = 7.5;
+      textos += `<g class="ann-item">${d > r + 3 ? `<line x1="${A.x.toFixed(1)}" y1="${A.y.toFixed(1)}" x2="${(L.cx - dx / d * r).toFixed(1)}" y2="${(L.cy - dy / d * r).toFixed(1)}" stroke="#475569" stroke-width=".7"/><circle cx="${A.x.toFixed(1)}" cy="${A.y.toFixed(1)}" r="1.4" fill="#475569"/>` : ''}
+        <circle cx="${L.cx.toFixed(1)}" cy="${L.cy.toFixed(1)}" r="${r}" fill="#fff" stroke="#0f172a" stroke-width="1"/><text class="itm" x="${L.cx.toFixed(1)}" y="${L.cy.toFixed(1)}" text-anchor="middle" dominant-baseline="central">${E.texto}</text></g>`;
+      continue;
+    }
     if (E.ancla && Math.hypot(L.cx - E.ancla.x, L.cy - E.ancla.y) > 16) {
       /* línea guía hacia la junta cuando la marca quedó alejada */
       const dx = L.cx - E.ancla.x, dy = L.cy - E.ancla.y, d = Math.hypot(dx, dy), corte = Math.min(Math.abs(L.w / 2 / (dx / d || 1e-9)), Math.abs(L.h / 2 / (dy / d || 1e-9)));
@@ -2754,13 +2774,22 @@ function descripcionBase(c) {
   }
 }
 /* Agrupa componentes idénticos (tipo + diámetro + especificación): tubería en ML, el resto en UND */
+/* clave de agrupación del listado (el ajuste manual en pies no se mezcla con el de metros) */
+const claveBOM = c => [c.type, c.nps, c.npsRed || '', c.schedule, c.ref || '', c.tag || '', c.junta || ''].join('|') + (c.type === 'pipe' && estado.uniTubo === 'PIE' ? '|PIE' : '');
+const entraBOM = c => !(TIPOS[c.type].noBOM || (c.directo && !nipleDe(c)));
+/* número de ítem del listado para cada pieza del dibujo (globos del plano) */
+function itemsDelPlano() {
+  const mapa = new Map(); calcularBOM().forEach((f, i) => { if (!f.consumible) mapa.set(f.key, i + 1); });
+  const res = new Map(); for (const c of estado.components) if (c.type !== 'weld' && entraBOM(c) && mapa.has(claveBOM(c))) res.set(c.id, mapa.get(claveBOM(c)));
+  return res;
+}
 function recalculateBOM() { ultimoBOM = calcularBOM(); renderBOM(ultimoBOM); }
 function calcularBOM() {
   const grupos = new Map();
   for (const c of estado.components) {
-    if (TIPOS[c.type].noBOM || (c.directo && !nipleDe(c))) continue;
+    if (!entraBOM(c)) continue;
     const T = TIPOS[c.type], pie = c.type === 'pipe' && estado.uniTubo === 'PIE';
-    const key = [c.type, c.nps, c.npsRed || '', c.schedule, c.ref || '', c.tag || '', c.junta || ''].join('|') + (pie ? '|PIE' : '');   // el ajuste manual en pies no se mezcla con el de metros
+    const key = claveBOM(c);
     const g = grupos.get(key) || { key, orden: T.orden, nps: npsNum(c.nps), uni: c.type === 'pipe' ? estado.uniTubo : (T.uni || 'UND'), desc: descripcion(c), cant: 0 };
     g.cant += c.type === 'pipe' ? (estado.descontar ? Math.max(0, longitudCorte(c)) : longitudTubo(c)) * (pie ? M_A_PIE : 1) : 1;
     grupos.set(key, g);
@@ -3316,7 +3345,7 @@ async function mapaPNG() {
     estilo.textContent = `text{font-family:Arial,Helvetica,sans-serif}.s{fill:none;stroke:#000;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}.sb{fill:#fff;stroke:#000;stroke-width:1.6;stroke-linejoin:round}.sn{fill:#000;stroke:#000;stroke-width:1.2}
       .cota{font:700 10.5px Arial;fill:#0f172a;paint-order:stroke;stroke:#fff;stroke-width:3px}.cota.err{fill:#dc2626}.wl{font:700 9.5px Arial;fill:#b91c1c;paint-order:stroke;stroke:#fff;stroke-width:2.5px}
       .angl{font:italic 700 9.5px Arial;fill:#334155;paint-order:stroke;stroke:#fff;stroke-width:2.5px}.pend{font:italic 800 9.5px Arial;fill:#1d4ed8;paint-order:stroke;stroke:#fff;stroke-width:2.5px}
-      .tagq{font:800 11px Arial;fill:#0f172a;paint-order:stroke;stroke:#fff;stroke-width:3px}`;
+      .tagq{font:800 11px Arial;fill:#0f172a;paint-order:stroke;stroke:#fff;stroke-width:3px}.itm{font:800 9px Arial;fill:#0f172a}`;
     clon.insertBefore(estilo, clon.firstChild);
     const xml = new XMLSerializer().serializeToString(clon), img = new Image();
     await new Promise((ok, ko) => { img.onload = ok; img.onerror = () => ko(new Error('no se pudo dibujar el plano')); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml); });
@@ -5611,9 +5640,10 @@ const VISTA_CLAVE = 'indimon_vista_v49';
 const vistaGuardada = (() => { try { return JSON.parse(localStorage.getItem(VISTA_CLAVE)) || {}; } catch (_) { return {}; } })();
 function aplicarVista() {
   const svgEl = $('iso-svg'); svgEl.classList.toggle('oc-cotas', $('chk-ocultar-cotas').checked); svgEl.classList.toggle('oc-notas', $('chk-ocultar-notas').checked);
-  try { localStorage.setItem(VISTA_CLAVE, JSON.stringify({ cotas: $('chk-ocultar-cotas').checked, notas: $('chk-ocultar-notas').checked })); } catch (_) {}
+  try { localStorage.setItem(VISTA_CLAVE, JSON.stringify({ cotas: $('chk-ocultar-cotas').checked, notas: $('chk-ocultar-notas').checked, items: $('chk-items').checked })); } catch (_) {}
 }
-$('chk-ocultar-cotas').checked = !!vistaGuardada.cotas; $('chk-ocultar-notas').checked = !!vistaGuardada.notas; aplicarVista();
+$('chk-ocultar-cotas').checked = !!vistaGuardada.cotas; $('chk-ocultar-notas').checked = !!vistaGuardada.notas; $('chk-items').checked = vistaGuardada.items !== false; aplicarVista();
+$('chk-items').addEventListener('change', () => { aplicarVista(); renderLienzo(); });
 $('chk-ocultar-cotas').addEventListener('change', aplicarVista); $('chk-ocultar-notas').addEventListener('change', aplicarVista);
 for (const [id, k] of [['in-apertura', 'apertura'], ['in-sepsw', 'sepSW']])
   $(id).addEventListener('change', () => {
