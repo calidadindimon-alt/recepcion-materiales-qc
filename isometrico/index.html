@@ -284,6 +284,7 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
 }
 #iso-svg.oc-cotas #capa-cotas text.cota:not(.err), #iso-svg.oc-cotas .ann-cota{display:none}
 #iso-svg.oc-notas .ann-nota{display:none}
+@media screen{#iso-svg.oc-items .ann-item{display:none}}   /* n.º de ítem: se ocultan solo en pantalla; al imprimir siempre salen */
 #iso-svg.cota-grande text.cota{font-size:13.5px} #iso-svg.cota-chico text.cota{font-size:8.5px}
 
 /* =====================================================================
@@ -421,7 +422,7 @@ details.grupo-cat .rejilla{padding:0 6px 6px}
             <option value="0">N ↗ (estándar)</option><option value="90">N ↘ (girado 90°)</option><option value="180">N ↙ (girado 180°)</option><option value="270">N ↖ (girado 270°)</option></select></div>
           <label class="fila-opc"><span>Ocultar todas las cotas</span><input type="checkbox" id="chk-ocultar-cotas"></label>
           <label class="fila-opc"><span>Ocultar notas del dibujo</span><input type="checkbox" id="chk-ocultar-notas"></label>
-          <label class="fila-opc"><span>Mostrar n.º de ítem en el plano</span><input type="checkbox" id="chk-items" checked></label>
+          <label class="fila-opc"><span>Ver n.º de ítem en pantalla <small style="opacity:.7">(al imprimir siempre salen)</small></span><input type="checkbox" id="chk-items" checked></label>
           <label class="fila-opc"><span>Descontar accesorios en el BOM</span><input type="checkbox" id="chk-descontar" checked></label>
           <div class="fila-opc"><span>Ángulo de trazado</span><select aria-label="Ángulo de trazado" id="sel-trazo" class="sel" style="color:var(--ambar2)">
             <option value="iso">ISO 30°/90°/150°</option><option value="15">Libre · cada 15°</option><option value="5">Libre · cada 5°</option><option value="1">Libre · cada 1°</option></select></div>
@@ -892,8 +893,8 @@ const esLongitud = u => u === 'ML' || u === 'm' || u === 'PIE';
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v80';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-11T22:04';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v81';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-11T22:32';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -1596,7 +1597,7 @@ function renderLienzo() {
   let tubos = '', simbolos = '', textos = '';
   const ELEV = estado.components.some(c => c.type === 'elev') ? calcularElevaciones() : null;
   const COORD = estado.components.some(c => c.type === 'coord') ? calcularCoordenadas() : null;
-  const etiquetas = [], obst = [], numW = numeracionSoldaduras(), ITEMS = $('chk-items').checked ? itemsDelPlano() : null;
+  const etiquetas = [], obst = [], numW = numeracionSoldaduras(), ITEMS = itemsDelPlano();
   const globo = (c, P, cand) => { const n = ITEMS && ITEMS.get(c.id); if (n) etiquetas.push({ texto: String(n), clase: 'itm', globo: true, w: 15, h: 15, rot: 0, cand, prio: 1.5, ancla: P, guia: 9 }); };
   const anilloCand = (P, ds) => { const cand = []; for (const d of ds) for (const k of [1, 3, 7, 5, 2, 6, 0, 4]) { const a = k * Math.PI / 4; cand.push({ x: P.x + Math.cos(a) * d, y: P.y - Math.sin(a) * d, pen: d / 60 }); } return cand; };
   const anillo = (P, r, n) => { for (let i = 0; i < n; i++) obst.push({ x: P.x + r * Math.cos(i * 2 * Math.PI / n), y: P.y + r * Math.sin(i * 2 * Math.PI / n) }); };
@@ -5639,11 +5640,11 @@ $('sel-norte').addEventListener('change', () => {
 const VISTA_CLAVE = 'indimon_vista_v49';
 const vistaGuardada = (() => { try { return JSON.parse(localStorage.getItem(VISTA_CLAVE)) || {}; } catch (_) { return {}; } })();
 function aplicarVista() {
-  const svgEl = $('iso-svg'); svgEl.classList.toggle('oc-cotas', $('chk-ocultar-cotas').checked); svgEl.classList.toggle('oc-notas', $('chk-ocultar-notas').checked);
+  const svgEl = $('iso-svg'); svgEl.classList.toggle('oc-cotas', $('chk-ocultar-cotas').checked); svgEl.classList.toggle('oc-notas', $('chk-ocultar-notas').checked); svgEl.classList.toggle('oc-items', !$('chk-items').checked);
   try { localStorage.setItem(VISTA_CLAVE, JSON.stringify({ cotas: $('chk-ocultar-cotas').checked, notas: $('chk-ocultar-notas').checked, items: $('chk-items').checked })); } catch (_) {}
 }
 $('chk-ocultar-cotas').checked = !!vistaGuardada.cotas; $('chk-ocultar-notas').checked = !!vistaGuardada.notas; $('chk-items').checked = vistaGuardada.items !== false; aplicarVista();
-$('chk-items').addEventListener('change', () => { aplicarVista(); renderLienzo(); });
+$('chk-items').addEventListener('change', aplicarVista);
 $('chk-ocultar-cotas').addEventListener('change', aplicarVista); $('chk-ocultar-notas').addEventListener('change', aplicarVista);
 for (const [id, k] of [['in-apertura', 'apertura'], ['in-sepsw', 'sepSW']])
   $(id).addEventListener('change', () => {
