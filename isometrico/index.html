@@ -890,8 +890,8 @@ const esLongitud = u => u === 'ML' || u === 'm' || u === 'PIE';
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v78';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-10T22:08';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v79';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-11T20:46';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -906,6 +906,7 @@ const estado = {
   descontar: true,      // el BOM suma longitud de corte (descontando accesorios), no centro a centro
   apertura: 1.6,        // apertura de raíz en juntas a tope BW (mm)
   sepSW: 1.6,           // separación entre tubo y fondo del socket antes de soldar SW (mm)
+  mcCentro: true,       // media copla SW: el ramal se mide desde el centro del tubo principal (líneas creadas desde v79)
   trazo: { modo: 'iso', plano: 'H' },
   norte: 0,
   estiloCota: 'flecha', // remate de las cotas: 'flecha', 'barra' (oblicua) o 'punto'
@@ -1316,6 +1317,12 @@ const SW_E_COPLA = tablaRosca([6.5, 6.5, 9.5, 9.5, 12.5, 12.5, 12.5, 19.0, 19.0,
 const SW_E_COPLA_RED = { '3/4"x1/2"': 9.5, '1"x3/4"': 12.5, '1"x1/2"': 12.5, '1-1/4"x1"': 12.5, '1-1/4"x3/4"': 12.5, '1-1/2"x1"': 12.5,
   '1-1/2"x3/4"': 12.5, '2"x1-1/4"': 19, '2"x1"': 19, '2-1/2"x2"': 19, '3"x2"': 19, '4"x3"': 19 };
 const SW_J = tablaRosca([9.5, 9.5, 9.5, 12.5, 12.5, 12.5, 12.5, 16.0, 16.0, 16.0, 19.0]);
+/* Media copla SW 3000# (ASME B16.11, tabla 2): F = largo desde la base (sobre el tubo principal) hasta el fondo del socket */
+const SW_F_MEDIA = tablaRosca([16.0, 17.5, 22.5, 24.0, 28.5, 30.0, 32.0, 41.0, 43.0, 44.5, 48.0]);
+/* ramal que sale de una media copla SW: llega a OD/2 del principal + F (solo en líneas con mcCentro) */
+const esMediaCoplaSW = o => estado.mcCentro && o.type === 'half_coupling' && tipoUnion(o) === 'SW';
+const fMediaCopla = o => o.largo != null && o.largo !== '' ? Math.max(0, Number(o.largo) || 0) : (SW_F_MEDIA[o.npsRed || o.nps] || 0) / 1000;   // m
+const mediaCoplaCentro = (o, c) => esMediaCoplaSW(o) && (!o.npsRed || c.nps === o.npsRed) && fMediaCopla(o) > 0;
 /* Olets 3000# (ficha FEINSA): A = altura desde la superficie del tubo principal, por diámetro del ramal */
 const OLET_A = {
   weldolet:   { '1/2"': 19.05, '3/4"': 22.2, '1"': 27, '1-1/4"': 31.8, '1-1/2"': 33.3, '2"': 38.1, '2-1/2"': 41.3, '3"': 44.5, '4"': 50.8, '6"': 66.7, '8"': 69.8 },
@@ -1390,6 +1397,7 @@ function descuentoOlet(c) {
 /* Origen del largo por defecto de un accesorio (para el panel); null si no hay dato */
 function fuenteLargo(c) {
   if (OLET_A[c.type]) return OLET_A[c.type][c.npsRed || c.nps] ? 'ficha FEINSA (ramal)' : null;
+  if (esMediaCoplaSW(c)) return SW_F_MEDIA[c.npsRed || c.nps] ? 'ASME B16.11 · el ramal se mide desde el centro del principal' : null;
   if (TH3000[c.type]) return TH3000[c.type][c.nps] ? 'ficha FEINSA 3000# NPT' : null;
   if (HANSEN_L[c.type]) return largoHansen(c) ? `boletín Hansen ${HANSEN_L[c.type].bol}` : null;
   if (tipoUnion(c) === 'SW') return largoAccesorio(c) ? 'ASME B16.11' : null;
@@ -1465,6 +1473,8 @@ function descuentoTubo(c) {
     if (enB) ocupado.B = true;
     if (OLET_A[o.type]) { if (enExtremo) total += descuentoOlet(o); continue; }   // ramal sobre el olet; el principal no se corta
     if (TIPOS[o.type].modo === 'equipo') continue;                                // la boquilla del equipo es el extremo del tubo
+    if (interior && esMediaCoplaSW(o)) continue;                                   // el principal pasa sin corte bajo la media copla
+    if (enExtremo && mediaCoplaCentro(o, c)) { total += (OD_MM[o.nps] || 0) / 2000 + fMediaCopla(o) + holgura(o); continue; }
     const L = esAKS38(o) ? avanceAKS38(o, c) : largoAccesorio(o), g = holgura(o);
     if (!(L > 0) && !(g > 0)) continue;
     if (TIPOS[o.type].modo === 'nodo') total += interior ? 2 * (L + g) : L + g;
@@ -1964,6 +1974,7 @@ function aplicarProyecto(o) {
   estado.lineaId = idSeguro(o.lineaId) ? o.lineaId : null;
   estado.apertura = Number(o.apertura) >= 0 ? Number(o.apertura) : 1.6;
   estado.sepSW = Number(o.sepSW) >= 0 ? Number(o.sepSW) : 1.6;
+  estado.mcCentro = o.mcCentro === true;   // líneas anteriores a v79: el ramal de la media copla se mide desde la copla
   estado.catalogoPropio = Array.isArray(o.catalogoPropio) ? o.catalogoPropio.filter(it => it && /^u_/.test(it.id) && it.nombre) : [];
   for (const t of Object.keys(TIPOS)) if (TIPOS[t].propio) delete TIPOS[t];
   estado.catalogoPropio.forEach(registrarPropio);
@@ -4224,7 +4235,7 @@ async function nuevaLinea() {
   await guardarLineaBD();
   const cab = estado.cabecera;
   estado.cabecera = { ...cab, linea: '', consecutivo: '', fecha: hoyISO(), notas: '' };
-  estado.components = []; estado.consumibles = []; estado.ajustes = {}; estado.lineaId = nuevoId();
+  estado.components = []; estado.consumibles = []; estado.ajustes = {}; estado.lineaId = nuevoId(); estado.mcCentro = true;
   prepararLineaAbierta(); await guardarLineaBD(true);
   aviso('Línea nueva: escriba el número de línea en el rótulo', 'ok', 3500);
 }
@@ -5094,7 +5105,7 @@ function renderPanelSeleccion() {
     ${conExtremos(c) ? `<label>Extremos de ${T.cat === 'VÁLVULA' ? 'la válvula' : 'la pieza'} · define dónde van las juntas</label>
       <select data-p="extremos">${EXTREMOS_VALV.map(([v, t]) => `<option value="${v}"${v === tipoUnion(c) ? ' selected' : ''}>${t}</option>`).join('')}</select>` : ''}
     ${c.type !== 'pipe' && c.type !== 'weld' && !TIPOS[c.type].noBOM && T.modo !== 'equipo' ? `<label>Largo / descuento al tubo (${txtUnidad()})${c.largo != null ? ' · manual' : fuenteLargo(c) ? ' · ' + fuenteLargo(c) : ' · sin dato'}</label>
-      <input data-p="largo" type="number" step="any" min="0" inputmode="decimal" placeholder="vacío = tabla" value="${c.largo != null || largoAccesorio(c) ? aUnidad(largoAccesorio(c)) : ''}">` : ''}
+      <input data-p="largo" type="number" step="any" min="0" inputmode="decimal" placeholder="vacío = tabla" value="${esMediaCoplaSW(c) ? (fMediaCopla(c) ? aUnidad(fMediaCopla(c)) : '') : c.largo != null || largoAccesorio(c) ? aUnidad(largoAccesorio(c)) : ''}">` : ''}
     ${c.type === 'pipe' && !c.directo && longitudCorte(c) <= 0 ? `<div style="margin-top:8px;padding:8px;border:1px solid #f59e0b;border-radius:8px;font-size:12px;color:#fcd34d">
       El corte da ≤ 0: las piezas de los extremos se tocan. Si van soldadas o apernadas entre sí, no hay tubo.
       ${c.lengthManual && Number(c.length) > 0 ? `<button class="btn ancho verde" style="margin-top:6px" data-acc="hacerNiple">Es un niple de ${fmtLong(Number(c.length))} entre las piezas</button>` : ''}
@@ -5639,7 +5650,7 @@ function nuevoPlano() {
       /* la línea actual queda guardada y el plano nuevo recibe su propio identificador (si no, se guardaría encima de la anterior) */
       await guardarLineaBD();
       estado.lineaId = null;
-      commit(() => { estado.components = []; estado.consumibles = []; estado.ajustes = {}; seleccion = null; });
+      commit(() => { estado.components = []; estado.consumibles = []; estado.ajustes = {}; estado.mcCentro = true; seleccion = null; });
       historial.length = 0; rehacerPila.length = 0;   // deshacer no debe traer el dibujo de la otra línea a esta
       Object.assign(estado.cabecera, { linea: '', consecutivo: '', notas: '', fecha: hoyISO(), pagina: '1', paginas: '1' });
       pintarCabecera(); guardarLocal();
