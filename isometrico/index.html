@@ -893,8 +893,8 @@ const esLongitud = u => u === 'ML' || u === 'm' || u === 'PIE';
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v82';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-12T19:10';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v83';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-12T19:56';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -3911,7 +3911,10 @@ async function guardarLineaBD(forzar) {
   subirLineaNube(L);
 }
 /* Recorre otras líneas cargándolas temporalmente en «estado» (para usar las mismas funciones de cálculo) y deja todo como estaba */
-async function conLineas(lineas, fn) {
+/* una pasada a la vez: dos recorridos que cambian «estado» al mismo tiempo se pisarían */
+let colaConLineas = Promise.resolve();
+function conLineas(lineas, fn) { const p = colaConLineas.then(() => conLineasYa(lineas, fn)); colaConLineas = p.catch(() => { }); return p; }
+async function conLineasYa(lineas, fn) {
   if (!lineas.length) return;
   clearTimeout(tGuardar);
   const respaldo = JSON.parse(JSON.stringify(estado)), sel = seleccion;
@@ -4298,7 +4301,15 @@ async function subirOneDrive(ruta, blob, token) {
     if (!r.ok) throw new Error(`OneDrive respondió ${r.status} al subir ${ruta}`);
   }
 }
+/* un solo respaldo a la vez: si corren dos, el primero al terminar apaga la captura de archivos del segundo
+   y los Excel de esa línea se descargan en el equipo en vez de ir a OneDrive */
+let respaldoEnCurso = false;
 async function respaldoOneDrive(obra, conFotos) {
+  if (respaldoEnCurso) { aviso('Ya hay un respaldo en OneDrive en curso: espere el aviso de «Respaldo listo»', 'error', 6000); return; }
+  respaldoEnCurso = true;
+  try { await respaldoOneDriveUnaVez(obra, conFotos); } finally { respaldoEnCurso = false; }
+}
+async function respaldoOneDriveUnaVez(obra, conFotos) {
   if (!location.protocol.startsWith('http')) { aviso('El respaldo en OneDrive solo funciona en la app publicada', 'error', 4000); return; }
   if (!navigator.onLine) { aviso('Sin conexión: el respaldo necesita internet', 'error', 3500); return; }
   await iniciarMS();
@@ -4605,7 +4616,7 @@ async function pasarFotosOneDrive(manual) {
       for (const f of fotos) {
         const r = await llamarFotos({ accion: 'bajar', id: f.id }); if (!r.full) continue;
         const ruta = ['Isometricos', nombreSeguro(f.obra) || 'SIN_OBRA', 'Fotos', nombreSeguro(f.linea) || f.linea_id,
-          [f.junta || 'W', f.rep ? 'R' + f.rep : '', nombreSeguro(f.tipo), String(f.fecha || '').slice(0, 10), f.id].filter(Boolean).join('_') + '.jpg'].join('/');
+          [f.junta || 'SIN_JUNTA', f.rep ? 'R' + f.rep : '', nombreSeguro(f.tipo), String(f.fecha || '').slice(0, 10), f.id].filter(Boolean).join('_') + '.jpg'].join('/');
         await subirOneDrive(ruta, b64ABlob(r.full), token);
         await llamarFotos({ accion: 'movida', id: f.id, ruta });
         n++;
