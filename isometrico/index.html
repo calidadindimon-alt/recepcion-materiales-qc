@@ -893,8 +893,8 @@ const esLongitud = u => u === 'ML' || u === 'm' || u === 'PIE';
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v81';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-11T22:32';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v82';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-12T19:10';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -4275,7 +4275,7 @@ async function exportarObra(obra, conFotos) {
   await guardarLineaBD();
   const lineas = (await todasLineas()).filter(L => idObra(L.obra) === idObra(obra));
   const fotos = [];
-  if (conFotos) for (const L of lineas) for (const f of await fotosDeLinea(L.id)) fotos.push({ ...f, blob: undefined, tipoMime: f.blob.type, data: await aBase64(f.blob) });
+  if (conFotos) for (const L of lineas) for (const f of await fotosDeLinea(L.id)) { const x = await fotoParaArchivo(f); if (x) fotos.push(x); }
   const datos = { formato: 'INDIMON-OBRA', version: 1, guardado: new Date().toISOString(), obra, lineas, soldadores, fotos };
   descargarBlob(new Blob([JSON.stringify(datos)], { type: 'application/json' }), `OBRA_${nombreSeguro(obra)}_${hoyISO()}.json`);
   aviso(`Obra exportada: ${lineas.length} líneas${conFotos ? `, ${fotos.length} fotos` : ''}`, 'ok', 3500);
@@ -4314,7 +4314,7 @@ async function respaldoOneDrive(obra, conFotos) {
   cerrarModal();
   const archivos = [], hoy = hoyISO();
   const fotos = [];
-  if (conFotos) for (const L of lineas) for (const f of await fotosDeLinea(L.id)) fotos.push({ ...f, blob: undefined, tipoMime: f.blob.type, data: await aBase64(f.blob) });
+  if (conFotos) for (const L of lineas) for (const f of await fotosDeLinea(L.id)) { const x = await fotoParaArchivo(f); if (x) fotos.push(x); }
   archivos.push({ ruta: `${carpeta}/RESPALDO_${nombreSeguro(obra)}_${hoy}.json`, blob: new Blob([JSON.stringify({ formato: 'INDIMON-OBRA', version: 1, guardado: new Date().toISOString(), obra, lineas, soldadores, fotos })], { type: 'application/json' }) });
   let n = 0;
   try {
@@ -4572,6 +4572,14 @@ async function fotoCompleta(f) {
     } catch (_) { }
   }
   return { blob: f.mini, completa: false };
+}
+/* foto para el archivo de la obra: las tomadas en otro equipo solo tienen la miniatura en este; se trae la completa
+   (nube u OneDrive) y, si no se puede, va la miniatura. Sin imagen no se incluye. */
+async function fotoParaArchivo(f) {
+  let img = f.blob || f.mini;
+  try { img = (await fotoCompleta(f)).blob || img; } catch (_) { }
+  if (!img) return null;
+  return { ...f, blob: undefined, mini: undefined, tipoMime: img.type || 'image/jpeg', data: await aBase64(img) };
 }
 /* sesión de Microsoft sin abrir la página de ingreso (para trabajos automáticos) */
 async function tokenMSSilencioso() {
