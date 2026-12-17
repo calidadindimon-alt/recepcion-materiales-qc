@@ -893,8 +893,8 @@ const esLongitud = u => u === 'ML' || u === 'm' || u === 'PIE';
 
 /* ---------- 3. Estado global único (single source of truth) ---------- */
 const CLAVE_LOCAL = 'indimon_cad_dpf009_v1';
-const APP_VERSION = 'v83';               // subir junto con VERSION en sw.js en cada publicación
-const APP_FECHA = '2026-12-12T19:56';      // fecha y hora de la publicación (UTC)
+const APP_VERSION = 'v84';               // subir junto con VERSION en sw.js en cada publicación
+const APP_FECHA = '2026-12-17T14:53';      // fecha y hora de la publicación (UTC)
 const estado = {
   cabecera: { cliente: '', proyecto: '', linea: '', fecha: '', consecutivo: '', nps: '2"', spec: 'SCH 40 ASTM A106 Gr.B',
               servicio: '', pagina: '1', paginas: '1', notas: '', elaboro: '', reviso: '', aprobo: '' },
@@ -4286,19 +4286,39 @@ async function exportarObra(obra, conFotos) {
 /* ---- Respaldo en OneDrive: carpeta Isometricos/<OBRA>/ con un respaldo .json de toda la obra (se puede Importar)
    y, por línea, la imagen del plano, el listado de materiales, el QC-F-004 y el QC-F-015. Usa la cuenta de Microsoft de Recepción. ---- */
 const GRAPH_RAIZ = 'https://graph.microsoft.com/v1.0/me/drive/root:/';
+/* fetch con reintentos: un corte de internet o un error pasajero de OneDrive (429, 5xx) no detiene el respaldo */
+const espera = ms => new Promise(ok => setTimeout(ok, ms));
+async function fetchReintento(url, opts, intentos = 5) {
+  for (let i = 1; ; i++) {
+    let r = null, error = null;
+    try { r = await fetch(url, typeof opts === 'function' ? await opts() : opts); } catch (e) { error = e; }
+    const pasajero = error || [408, 429, 500, 502, 503, 504].includes(r.status);
+    if (!pasajero || i >= intentos) { if (error) throw new Error('sin conexión con OneDrive (' + error.message + ')'); return r; }
+    const ra = r && Number(r.headers.get('Retry-After'));
+    await espera(ra > 0 ? Math.min(ra, 60) * 1000 : [2000, 5000, 10000, 20000][i - 1] || 20000);
+  }
+}
+/* token: texto o función que entrega un token vigente (los respaldos largos pueden pasar de una hora) */
 async function subirOneDrive(ruta, blob, token) {
-  const url = GRAPH_RAIZ + ruta.split('/').map(encodeURIComponent).join('/'), auth = { Authorization: 'Bearer ' + token };
+  const tk = typeof token === 'function' ? token : async () => token;
+  const url = GRAPH_RAIZ + ruta.split('/').map(encodeURIComponent).join('/');
+  const conAuth = extra => async () => ({ ...extra, headers: { ...(extra.headers || {}), Authorization: 'Bearer ' + await tk() } });
   if (blob.size < 4e6) {
-    const r = await fetch(url + ':/content', { method: 'PUT', headers: { ...auth, 'Content-Type': blob.type || 'application/octet-stream' }, body: blob });
+    const r = await fetchReintento(url + ':/content', conAuth({ method: 'PUT', headers: { 'Content-Type': blob.type || 'application/octet-stream' }, body: blob }));
     if (!r.ok) throw new Error(`OneDrive respondió ${r.status} al subir ${ruta}`); return;
   }
-  /* archivos grandes (respaldo con fotos): sesión de carga por partes de 3,1 MB */
-  const s = await fetch(url + ':/createUploadSession', { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': 'replace' } }) });
+  /* archivos grandes (respaldo con fotos): sesión de carga por partes de 3,1 MB; si una parte falla se retoma donde quedó */
+  const s = await fetchReintento(url + ':/createUploadSession', conAuth({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': 'replace' } }) }));
   if (!s.ok) throw new Error(`OneDrive respondió ${s.status} al preparar ${ruta}`);
   const { uploadUrl } = await s.json(), T = 320 * 1024 * 10;
-  for (let i = 0; i < blob.size; i += T) {
-    const parte = blob.slice(i, i + T), r = await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Range': `bytes ${i}-${i + parte.size - 1}/${blob.size}` }, body: parte });
-    if (!r.ok) throw new Error(`OneDrive respondió ${r.status} al subir ${ruta}`);
+  let i = 0, tropiezos = 0;
+  while (i < blob.size) {
+    const parte = blob.slice(i, i + T);
+    let r = null; try { r = await fetchReintento(uploadUrl, { method: 'PUT', headers: { 'Content-Range': `bytes ${i}-${i + parte.size - 1}/${blob.size}` }, body: parte }); } catch (_) { }
+    if (r && r.ok) { i += parte.size; tropiezos = 0; continue; }
+    if (++tropiezos > 3) throw new Error(r ? `OneDrive respondió ${r.status} al subir ${ruta}` : `se perdió la conexión al subir ${ruta}`);
+    /* pregunta a OneDrive desde qué byte seguir */
+    try { const e = await fetchReintento(uploadUrl, { method: 'GET' }); if (e.ok) { const sig = ((await e.json()).nextExpectedRanges || [])[0]; if (sig) i = Number(sig.split('-')[0]) || 0; else return; } } catch (_) { await espera(10000); }
   }
 }
 /* un solo respaldo a la vez: si corren dos, el primero al terminar apaga la captura de archivos del segundo
@@ -4326,7 +4346,7 @@ async function respaldoOneDriveUnaVez(obra, conFotos) {
   const archivos = [], hoy = hoyISO();
   const fotos = [];
   if (conFotos) for (const L of lineas) for (const f of await fotosDeLinea(L.id)) { const x = await fotoParaArchivo(f); if (x) fotos.push(x); }
-  archivos.push({ ruta: `${carpeta}/RESPALDO_${nombreSeguro(obra)}_${hoy}.json`, blob: new Blob([JSON.stringify({ formato: 'INDIMON-OBRA', version: 1, guardado: new Date().toISOString(), obra, lineas, soldadores, fotos })], { type: 'application/json' }) });
+  const respaldoObra = { ruta: `${carpeta}/RESPALDO_${nombreSeguro(obra)}_${hoy}.json`, blob: new Blob([JSON.stringify({ formato: 'INDIMON-OBRA', version: 1, guardado: new Date().toISOString(), obra, lineas, soldadores, fotos })], { type: 'application/json' }) };
   let n = 0;
   try {
     capturaArchivos = [];
@@ -4343,10 +4363,21 @@ async function respaldoOneDriveUnaVez(obra, conFotos) {
       archivos.push({ ruta: `${sub}/${nombreL}.json`, blob: new Blob([JSON.stringify({ formato: 'INDIMON-DP-F-009', version: 1, guardado: L.actualizado || new Date().toISOString(), ...L.datos, lineaId: L.id })], { type: 'application/json' }) });
     });
   } finally { capturaArchivos = null; actualizarTodo(); }
-  let k = 0;
-  try {
-    for (const a of archivos) { k++; aviso(`Subiendo a OneDrive ${k} de ${archivos.length}…`, null, 60000); await subirOneDrive(a.ruta, a.blob, token); }
-  } catch (e) { aviso(`Se subieron ${k - 1} de ${archivos.length} archivos. ${e.message}`, 'error', 8000); return; }
+  archivos.push(respaldoObra);   // el más grande va de último: si internet falla, lo de cada línea ya quedó arriba
+  /* token vigente durante todo el respaldo (Microsoft lo vence a la hora) */
+  let tokenHora = Date.now();
+  const tokenVivo = async () => { if (Date.now() - tokenHora > 40 * 60000) { const t = await tokenMSSilencioso(); if (t) { token = t; tokenHora = Date.now(); } } return token; };
+  let fallidos = [], subidos = 0, ultimoError = '';
+  for (let vuelta = 1; vuelta <= 2; vuelta++) {
+    const lista = vuelta === 1 ? archivos : fallidos; fallidos = [];
+    for (const a of lista) {
+      aviso(vuelta === 1 ? `Subiendo a OneDrive ${subidos + fallidos.length + 1} de ${archivos.length}…` : `Reintentando ${lista.indexOf(a) + 1} de ${lista.length}…`, null, 60000);
+      try { await subirOneDrive(a.ruta, a.blob, tokenVivo); subidos++; } catch (e) { fallidos.push(a); ultimoError = e.message; }
+    }
+    if (!fallidos.length) break;
+    if (vuelta === 1) { aviso(`Fallaron ${fallidos.length} archivos: reintentando en 15 s…`, null, 20000); await espera(15000); }
+  }
+  if (fallidos.length) { aviso(`Respaldo incompleto: se subieron ${subidos} de ${archivos.length} archivos; faltan ${fallidos.length} (${ultimoError}). Revise internet y toque otra vez «Respaldo en OneDrive».`, 'error', 15000); return; }
   aviso(`Respaldo listo en OneDrive: ${carpeta} · ${lineas.length} líneas · ${archivos.length} archivos`, 'ok', 7000);
 }
 const MAX_IMPORTAR = 80e6;   // tope por archivo .json (una obra con fotos ronda pocos MB)
